@@ -520,7 +520,7 @@ async function getStockChart(query) {
   if (!/^\d{6}$/.test(code)) return { error: '缺少有效的 6 位股票代码', code: code || null };
   const t0 = Date.now();
   const dayLimit = 160, weekLimit = 80;
-  const [day, week, quotes, minute, multiDay, fundHistory, fundNow, pools] = await Promise.all([
+  const [day, week, quotes, minute, multiDay, fundHistory, fundNow, pools, longPool] = await Promise.all([
     ds.getKlineData(code, dayLimit).catch(() => ({ rows: [], source: null, adjusted: null })),
     ds.getPeriodKline(code, 'week', weekLimit).catch(() => ({ rows: [], source: null, adjusted: false })),
     ds.getQQQuotes([code]).catch(() => ({})),
@@ -528,7 +528,9 @@ async function getStockChart(query) {
     ds.getMinuteMultiDay(code).catch(() => ({ days: [], source: null, reason: '五日分时接口暂不可用' })),
     ds.getFundHistory(code, 160).catch(() => ({ rows: [], source: null, reason: '资金流历史暂不可用' })),
     ds.getStockFundNow(code).catch(() => ({ source: null, reason: '资金快照暂不可用' })),
-    ds.getPools().catch(() => ({}))
+    ds.getPools().catch(() => ({})),
+    // 历史涨停日的封流比（封单额/流通市值）：日K本身不含封单字段，从涨停池按日期回填
+    ds.getLongPoolHistory(60).catch(() => ({ dates: [], byDate: {}, source: null }))
   ]);
   // 五日分时每天以各自昨收为基准画涨跌幅：用日K收盘按日期补 prevClose（早→晚，第 i 天昨收=第 i-1 日收盘）。
   // 日K缺某日时回溯该日前一根，仍缺则 prevClose=null，前端按当日首分钟价兜底并如实标注。
@@ -547,6 +549,23 @@ async function getStockChart(query) {
     return { date: x.date, prevClose, rows: x.rows };
   });
   const fundWeek = ds.weeklyFund(fundHistory.rows || []).slice(-weekLimit);
+  // 历史涨停日封流比：只在当日确实进入该股涨停池时回填，缺失保持 null，不臆造。
+  // 东财近 15 日为原始封单/流通口径，更早由同花顺按同口径归一化；来源随 longPool.source 下发。
+  const sealByDate = new Map();
+  Object.keys(longPool.byDate || {}).forEach(d => {
+    const key = String(d).replace(/\D/g, '').slice(0, 8);
+    const hit = (((longPool.byDate[d] || {}).zt) || []).find(r =>
+      String(r && r.code) === code && Number.isFinite(r.sealFundRatio));
+    if (hit) sealByDate.set(key, {
+      ratio: hit.sealFundRatio, fund: hit.sealFund === undefined ? null : hit.sealFund,
+      boards: hit.boards === undefined ? null : hit.boards,
+      firstSeal: hit.firstSeal || null, brokenCount: hit.brokenCount === undefined ? null : hit.brokenCount
+    });
+  });
+  const dayRows = (day.rows || []).map(r => {
+    const s = sealByDate.get(String(r.date || '').replace(/\D/g, '').slice(0, 8));
+    return s ? { ...r, sealFundRatio: s.ratio, sealFund: s.fund, boards: s.boards, firstSeal: s.firstSeal, brokenCount: s.brokenCount } : { ...r, sealFundRatio: null };
+  });
   const q = quotes[code] || {};
   const price = Number(q.price) > 0 ? Number(q.price) : (day.rows.length ? day.rows[day.rows.length - 1].close : null);
   const chipOpts = { price, floatCap: Number(q.floatCap) > 0 ? Number(q.floatCap) : null, period: 'day', limit: 120 };
@@ -574,7 +593,12 @@ async function getStockChart(query) {
       limitUp: q.limitUp ?? null, limitDown: q.limitDown ?? null, ticktime: q.ticktime ?? null,
       totalCap: q.totalCap ?? null, pe: q.pe ?? null, pb: q.pb ?? null
     },
-    day: { rows: day.rows, source: day.source, adjusted: day.adjusted, asOf: day.asOf },
+    day: {
+      rows: dayRows, source: day.source, adjusted: day.adjusted, asOf: day.asOf,
+      sealSource: longPool.source || null, sealDays: sealByDate.size,
+      sealNote: '涨停日封流比=封单额/流通市值，来自历史涨停池' + (longPool.source ? '（' + longPool.source + '）' : '') +
+        '，仅当日确在该股涨停池时回填；超出涨停池回溯窗口的日期无此数据。'
+    },
     week: { rows: week.rows, source: week.source, adjusted: week.adjusted, asOf: week.asOf, reason: week.reason || null },
     minute: { rows: minute.rows || [], source: minute.source || null, date: minute.date || null, asOf: minute.asOf || null, reason: minute.reason || null },
     multiDay: {

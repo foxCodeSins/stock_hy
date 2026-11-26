@@ -5108,7 +5108,8 @@
     const csvg = chip ? smChipSvg(chip, range) : '<div class="empty">筹码峰数据不足</div>';
     $('smBody').innerHTML =
       '<div class="sm-hd-layout">' +
-        '<div class="sm-chart-block sm-kline-block"><div class="sm-block-head"><h4>' + (per === 'day' ? '日K' : '周K') + '线图（蜡烛 + 成交量 + 均线）</h4>' +
+        '<div class="sm-chart-block sm-kline-block"><div class="sm-block-head"><h4>' + (per === 'day' ? '日K' : '周K') + '线图（蜡烛 + 成交量 + 均线）' +
+          (per === 'day' ? '<span class="small muted"> · 涨停日悬停看封流比（封单/流通）</span>' : '') + '</h4>' +
         '<div class="sm-k-tools">' +
           '<button type="button" data-kact="out" title="缩小（显示更多K线）">−</button>' +
           '<button type="button" data-kact="in" title="放大（显示更少K线）">＋</button>' +
@@ -5228,7 +5229,9 @@
       if (kind) kindShown[kind]++;
       const col = kind ? KC[kind] : (b.close >= b.open ? KC.up : KC.down);
       const yo = Y(b.open), yc = Y(b.close), yh = Y(b.high), yl = Y(b.low);
-      const tip = E(b.date) + (kind ? ' 【' + kindLabel[kind] + '】' : '') + ' 开 ' + N(b.open) + ' 高 ' + N(b.high) + ' 低 ' + N(b.low) + ' 收 ' + N(b.close) + ' 量 ' + AMT(b.volume);
+      const sealTip = (b.sealFundRatio === null || b.sealFundRatio === undefined) ? ''
+        : ' 封流比 ' + N(b.sealFundRatio) + '%（封单/流通' + (b.boards ? '，' + E(b.boards) + '板' : '') + '）';
+      const tip = E(b.date) + (kind ? ' 【' + kindLabel[kind] + '】' : '') + ' 开 ' + N(b.open) + ' 高 ' + N(b.high) + ' 低 ' + N(b.low) + ' 收 ' + N(b.close) + ' 量 ' + AMT(b.volume) + sealTip;
       a.push('<g><title>' + tip + '</title>');
       a.push('<line x1="' + cx.toFixed(1) + '" y1="' + yh.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + yl.toFixed(1) + '" stroke="' + col + '" stroke-width="1"/>');
       a.push('<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + Math.min(yo, yc).toFixed(1) + '" width="' + bw.toFixed(1) +
