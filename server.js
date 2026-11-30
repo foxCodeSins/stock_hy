@@ -270,6 +270,24 @@ async function buildDashboard(query) {
   const klineMap = {};
   ztCodes.forEach((c, i) => { klineMap[c] = klines[i] || []; });
 
+  // 6b) 严重异动标记：对天梯涨停股按真实日K算阈值距离（10日+100% 再需几个涨停）。
+  //      复用上面已拉的日K，其余并发补拉 35 根（cum30 足够）；只下发有信号的档位。
+  const severeRows = (pools.zt || []).slice().sort((a, b) => (Number(b.boards) || 1) - (Number(a.boards) || 1));
+  const severeCodes = severeRows.map(x => String(x.code || '')).filter(c => /^\d{6}$/.test(c));
+  const severeKlines = await limitedMap(severeCodes, 8, async c => {
+    if (klineMap[c] && klineMap[c].length >= 4) return { rows: klineMap[c] };
+    const d = await ds.getKlineData(c, 35).catch(() => null);
+    return d && d.rows && d.rows.length >= 4 ? d : null;
+  });
+  // 只保留阈值临近的三档：watch（近10日涨停≥3次即命中）在连板股里过于普遍，标出来没有区分度
+  const SEVERE_LADDER_LEVELS = new Set(['triggered', 'imminent', 'near']);
+  const severeByCode = {};
+  severeCodes.forEach((c, i) => {
+    const row = severeRows.find(x => String(x.code) === c) || {};
+    const sev = an.severeVolatilityForecast(severeKlines[i], row);
+    if (SEVERE_LADDER_LEVELS.has(sev.level)) severeByCode[c] = sev;
+  });
+
   const ctx = { ov, themes, sectorSet };
   const filtersWithSet = { ...f, _sectorSet: sectorSet };
 
@@ -279,11 +297,13 @@ async function buildDashboard(query) {
     Promise.resolve(an.boardLowBuy(pools, ov, themes, klineMap, quotes, filtersWithSet)),
     Promise.resolve(an.liveOpportunities(pools, boards, universe, quotes, filtersWithSet))
   ]);
-  // 连板天梯的历史优势组合标记：与「明日龙头」同一套地位 / 一致分歧规则，不参与任何评分
-  const edgeStats = getEdgeStatsSnapshot(f.edgeDays);
-  const dragonEdges = an.dragonEdgeMarks(pools, prevHistory, edgeStats && edgeStats.marks, edgeStats && edgeStats.smallMarks);
   // 标记同时挂到完整涨停池（天梯用），否则 top80 之外的高板位个股会丢失角标
   const ladderPool = opps.ladderZt || opps.zt || [];
+  // 严重异动标记：与「明日龙头」同一套真实日K阈值口径，仅作观察提示，不参与任何评分
+  ladderPool.forEach(x => { if (severeByCode[String(x.code)]) x.severeMark = severeByCode[String(x.code)]; });
+  // 历史优势组合标记：与「明日龙头」同一套地位 / 一致分歧规则，不参与任何评分
+  const edgeStats = getEdgeStatsSnapshot(f.edgeDays);
+  const dragonEdges = an.dragonEdgeMarks(pools, prevHistory, edgeStats && edgeStats.marks, edgeStats && edgeStats.smallMarks);
   ladderPool.forEach(x => { if (dragonEdges[x.code]) x.dragonEdge = dragonEdges[x.code]; });
   // 首板龙头种子：最近历史回测的分档概率，挂到当日首板卡片（历史日期的天梯不误用当日标记）
   const seed = an.firstBoardSeedBacktest(prevHistory, pools, { asOf: beijingNow().now });
@@ -1939,10 +1959,25 @@ const server = http.createServer(async (req, res) => {
       const edgeSnapshot = getEdgeStatsSnapshot(q.edgeDays);
       try { dragonEdges = an.dragonEdgeMarks(dayPools, histUpTo, edgeSnapshot && edgeSnapshot.marks, edgeSnapshot && edgeSnapshot.smallMarks); }
       catch (e) { console.warn('[ladder] 历史优势组合标记失败：' + e.message); }
+      // 严重异动标记：历史回放只用到该日（含）的日K，不引入该日之后的行情，避免未来函数
+      let severeMarks = {};
+      try {
+        const wantedIso = /^\d{8}$/.test(String(wanted)) ? String(wanted).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : '';
+        const sevCodes = zt.map(x => String(x.code || '')).filter(c => /^\d{6}$/.test(c));
+        const sevKlines = await limitedMap(sevCodes, 8, async c => ds.getKlineData(c, 35).catch(() => null));
+        sevCodes.forEach((c, i) => {
+          const d = sevKlines[i];
+          if (!d || !Array.isArray(d.rows)) return;
+          const upto = d.rows.filter(r => String(r.date || '').slice(0, 10) <= wantedIso);
+          const sev = an.severeVolatilityForecast({ rows: upto, source: d.source, adjusted: d.adjusted }, zt.find(x => String(x.code) === c) || {});
+          if (['triggered', 'imminent', 'near'].indexOf(sev.level) >= 0) severeMarks[c] = sev;
+        });
+      } catch (e) { console.warn('[ladder] 严重异动标记失败：' + e.message); }
       const markedZt = zt.map(x => Object.assign({}, x, {
         seedMark: seedMarks[x.code] || null,
         cumRate: cumMarks[x.code] || null,
-        dragonEdge: dragonEdges[x.code] || null
+        dragonEdge: dragonEdges[x.code] || null,
+        severeMark: severeMarks[x.code] || null
       }));
       return sendJson(res, {
         date: wanted, dates: dates.map(d => {

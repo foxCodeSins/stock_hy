@@ -56,15 +56,17 @@
   function klSaveColors() {
     try { localStorage.setItem(KL_COLOR_KEY, JSON.stringify(S.klColors)); } catch (e) { /* 隐私模式下忽略 */ }
   }
-  /* ── 连板天梯「晋级标记」显示开关（细粒度）：首板种子★晋级角标、历史优势组合彩色边框各自独立，存 localStorage ── */
-  const LADDER_MARKS_KEY = 'stockhy_ladder_marks_v2';
-  const LADDER_MARKS_DEFAULT = { seed: false, edge: true };
+  /* ── 连板天梯「晋级标记」显示开关（细粒度）：首板种子★晋级角标、历史优势组合彩色边框、严重异动角标各自独立，存 localStorage ── */
+  const LADDER_MARKS_KEY = 'stockhy_ladder_marks_v3';
+  const LADDER_MARKS_DEFAULT = { seed: false, edge: true, severe: true };
   function ladderMarksLoad() {
     try {
       const o = JSON.parse(localStorage.getItem(LADDER_MARKS_KEY) || 'null');
-      if (o && typeof o === 'object') return { seed: o.seed !== false, edge: o.edge !== false };
-      // 兼容旧版单一开关：v1 存 '0' 表示两类全关
-      if (localStorage.getItem('stockhy_ladder_marks_v1') === '0') return { seed: false, edge: false };
+      if (o && typeof o === 'object') return { seed: o.seed !== false, edge: o.edge !== false, severe: o.severe !== false };
+      // 兼容旧版：v2 无 severe 字段默认开；v1 存 '0' 表示前两类全关
+      const v2 = JSON.parse(localStorage.getItem('stockhy_ladder_marks_v2') || 'null');
+      if (v2 && typeof v2 === 'object') return { seed: v2.seed !== false, edge: v2.edge !== false, severe: true };
+      if (localStorage.getItem('stockhy_ladder_marks_v1') === '0') return { seed: false, edge: false, severe: true };
     } catch (e) { /* 隐私模式下忽略 */ }
     return Object.assign({}, LADDER_MARKS_DEFAULT);
   }
@@ -734,7 +736,16 @@
         corner = ' data-seed-corner="★ 晋级 ' + E(seed.prob) + '%"';
         style = ' style="--fs:' + E(seed.color) + ';--fs-bg:' + E(seed.bg) + '"';
       }
+      // 严重异动：交易所严重异常波动阈值距离（10日+100% 再需几个涨停），与明日龙头同口径
+      const sev = x.severeMark || null;
+      const sevLabels = { triggered: '已达严重异动', imminent: '即将严重异动', near: '临近严重异动', watch: '累计波动偏高' };
+      const sevTag = (S.ladderMarks.severe && sev && sevLabels[sev.level])
+        ? '<span class="em-severe sev-' + E(sev.level) + '" title="' + E(sev.label + '：10 日累计涨幅 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
+          '，距 +100% 阈值还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（真实日K近似口径，非交易所认定）') + '">' + E(sevLabels[sev.level]) + '</span>'
+        : '';
       const ttl = x.name + '(' + x.code + ') · ' + (x.industry || '—') + '\n板块地位：' + sr.role + '（' + sr.reason + '）' +
+        (sev && sevLabels[sev.level] ? '\n严重异动：' + sevLabels[sev.level] + '，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
+          '，距 +100% 还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（近似口径，非交易所认定）' : '') +
         (cumLabel ? '\n累计板型：' + cumLabel + '（近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow +
           ' 板；属反包 / 断板再板，非连续 ' + cumB + ' 连板）' : '') +
         (cumLabel && x.cumRate ? '\n反包晋级率：同类反包票（' + x.cumRate.tier + '）历史次日继续晋级 ' + x.cumRate.rate +
@@ -747,7 +758,8 @@
           (x.cumRate ? '；同类反包票历史次日晋级 ' + x.cumRate.rate + '%（' + x.cumRate.tier + '，n=' + x.cumRate.n + '）' : '') + '">' +
           E(cumLabel) + (x.cumRate ? '<i>' + E(String(x.cumRate.rate)) + '%</i>' : '') + '</span>'
         : '';
-      return '<div class="' + cardCls + '"' + corner + style + ' title="' + E(ttl) + '">' +
+      return '<div class="' + cardCls + (sevTag ? ' em-sev-card' : '') + '"' + corner + style + ' title="' + E(ttl) + '">' +
+        (sevTag ? '<div class="em-severe-row">' + sevTag + '</div>' : '') +
         '<div class="em-stock-head"><b>' + sn(x.code, x.name) + '</b><span class="em-code">' + E(x.code) + '</span></div>' +
         '<div class="em-stock-ind">' + E(x.industry || '—') +
         (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : '') + '</div>' +
@@ -962,6 +974,8 @@
       '<input type="checkbox" id="showSeedMarks"' + (S.ladderMarks.seed ? ' checked' : '') + '> 种子晋级标记</label>' +
       '<label class="check ld-marks" title="控制历史优势组合的彩色边框与晋级率角标（设置会记住）">' +
       '<input type="checkbox" id="showEdgeMarks"' + (S.ladderMarks.edge ? ' checked' : '') + '> 优势组合标记</label>' +
+      '<label class="check ld-marks" title="控制严重异动提示：按真实日K算 10 日累计涨幅距 +100% 阈值还需几个涨停（非交易所认定，设置会记住）">' +
+      '<input type="checkbox" id="showSevereMarks"' + (S.ladderMarks.severe ? ' checked' : '') + '> 严重异动标记</label>' +
       '</div></div>' +
       (ladderIsHistory && S.ladderDate !== m.poolDate ? '<div class="note-box" style="margin:0 0 8px">历史回放：' +
         E(String(S.ladderDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + ' 的' + (S.ladderKind === 'dt' ? '跌停' : '涨停') + '池（来源：' + E(S.ladderData.source || '东方财富') +
@@ -973,6 +987,9 @@
         : '<div class="em-ladder">' + (S.ladderLoading ? '<div class="empty">载入历史天梯…</div>' : (tiersHtml || '<div class="empty">当日无连板梯队数据</div>')) + '</div>' +
           (S.ladderMarks.edge ? dgEdgeLegendCard(true) : '') +
           (S.ladderMarks.seed ? seedLegendCard(ladderIsHistory ? (S.ladderData.firstBoardSeed || null) : d.firstBoardSeed, ladderIsHistory) : '') +
+          (S.ladderMarks.severe ? '<div class="note-box" style="margin:0 0 8px"><b>严重异动标记</b>（与「明日龙头」同口径）：按真实日K算近 10 个交易日累计涨幅距交易所严重异常波动常见阈值 +100% 还差几个涨停——' +
+            '<b style="color:#b91c1c">已达严重异动</b>（10 日累计≥+100%）、<b style="color:#b91c1c">即将严重异动</b>（再涨 1 个涨停即达）、<span style="color:#c2620f">临近严重异动</span>（再涨 2 个涨停）。' +
+            '这是<b>阈值距离推算，不是交易所认定，也不是次日涨跌预测</b>；各板块细则以交易所现行规则与公司公告为准，悬停可看该股具体累计涨幅与所需涨停数。</div>' : '') +
           '<div class="note-box">空间板：' + space + '<br>梯队判读：' + E(ov.gap ? '存在断层，按 leader-game 框架属退潮前置信号，需次日 2/3 板补齐确认。' : '梯队连续无断层，情绪延续性优于断层结构。') +
           '<br>板块地位标注规则（按东财行业分组机械判定，非投资建议）：<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
@@ -1000,7 +1017,7 @@
     safeChart('chartLadder', ladderOpt, ladderItems);
     const lsel = $('ladderDate');
     if (lsel) lsel.onchange = e => loadLadderDate(e.target.value);
-    const seedChk = $('showSeedMarks'), edgeChk = $('showEdgeMarks');
+    const seedChk = $('showSeedMarks'), edgeChk = $('showEdgeMarks'), severeChk = $('showSevereMarks');
     if (seedChk) seedChk.onchange = e => {
       S.ladderMarks.seed = e.target.checked;
       ladderMarksSave();
@@ -1008,6 +1025,11 @@
     };
     if (edgeChk) edgeChk.onchange = e => {
       S.ladderMarks.edge = e.target.checked;
+      ladderMarksSave();
+      renderReview(S.data);
+    };
+    if (severeChk) severeChk.onchange = e => {
+      S.ladderMarks.severe = e.target.checked;
       ladderMarksSave();
       renderReview(S.data);
     };
