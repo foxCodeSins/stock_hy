@@ -1973,11 +1973,40 @@ const server = http.createServer(async (req, res) => {
           if (['triggered', 'imminent', 'near'].indexOf(sev.level) >= 0) severeMarks[c] = sev;
         });
       } catch (e) { console.warn('[ladder] 严重异动标记失败：' + e.message); }
+      // 次日实际晋级结果：概率标记只用截至该日的数据，这里用已发生的 D+1 事实逐股对照。
+      // 口径与 dragonReview 一致：仍涨停且连续板数增加=晋级；仍涨停=持平；炸板池=炸板；否则未再涨停。
+      const nextDate = idx > 0 ? dates[idx - 1] : null;
+      const nextZt = nextDate ? (((hist.byDate[nextDate] || {}).zt) || []) : [];
+      const nextMap = new Map(nextZt.map(x => [x.code, Number(x.boards) || 1]));
+      const nextBroken = new Set((((hist.byDate[nextDate] || {}).zb) || []).map(x => x.code));
+      const resultMeta = {
+        promoted: { result: 'promoted', label: '晋级', cls: 'red' },
+        held: { result: 'held', label: '连板数持平', cls: 'blue' },
+        broken: { result: 'broken', label: '炸板', cls: 'warn' },
+        dropped: { result: 'dropped', label: '未再涨停', cls: 'green' },
+        pending: { result: 'pending', label: '尚无后续数据', cls: '' }
+      };
+      const nextResults = {};
+      zt.forEach(x => {
+        const nb = nextMap.get(x.code);
+        const curB = Number(x.boards) || 1;
+        const key = !nextDate ? 'pending'
+          : (nb !== undefined && nb > curB) ? 'promoted'
+          : (nb !== undefined) ? 'held'
+          : nextBroken.has(x.code) ? 'broken' : 'dropped';
+        const m = resultMeta[key];
+        nextResults[x.code] = {
+          result: m.result, label: m.label, cls: m.cls,
+          nextDate, nextBoards: nb === undefined ? null : nb,
+          prevBoards: curB
+        };
+      });
       const markedZt = zt.map(x => Object.assign({}, x, {
         seedMark: seedMarks[x.code] || null,
         cumRate: cumMarks[x.code] || null,
         dragonEdge: dragonEdges[x.code] || null,
-        severeMark: severeMarks[x.code] || null
+        severeMark: severeMarks[x.code] || null,
+        nextResult: nextResults[x.code] || null
       }));
       return sendJson(res, {
         date: wanted, dates: dates.map(d => {
@@ -1985,7 +2014,7 @@ const server = http.createServer(async (req, res) => {
           return { date: d, count: (row.zt || []).length, dtCount: (row.dt || []).length };
         }),
         zt: markedZt, zbCount: zb.length, dt, firstBoardSeed: seedStat,
-        source: ds.SOURCE_META.emPool.label, asOf: new Date().toISOString()
+        nextDate, source: ds.SOURCE_META.emPool.label, asOf: new Date().toISOString()
       });
     }
     if (u.pathname === '/api/fundflow') return sendJson(res, await ds.getFundFlow());

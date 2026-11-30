@@ -743,7 +743,16 @@
         ? '<span class="em-severe sev-' + E(sev.level) + '" title="' + E(sev.label + '：10 日累计涨幅 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
           '，距 +100% 阈值还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（真实日K近似口径，非交易所认定）') + '">' + E(sevLabels[sev.level]) + '</span>'
         : '';
+      // 历史回放：带晋级概率标记的票，附上次日实际结果，方便与概率对照
+      const nr = (ladderIsHistory && x.nextResult) ? x.nextResult : null;
+      const hasProbMark = !!(seed || x.cumRate || edge);
+      const showResult = !!(nr && hasProbMark && nr.result !== 'pending');
+      const resultTag = showResult
+        ? '<span class="em-next tag ' + nr.cls + '" title="' + E(String(nr.nextDate || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + ' 实际：' + nr.label + '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）') + '">' + E(nr.label) + '</span>'
+        : '';
       const ttl = x.name + '(' + x.code + ') · ' + (x.industry || '—') + '\n板块地位：' + sr.role + '（' + sr.reason + '）' +
+        (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
+          '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' : '') +
         (sev && sevLabels[sev.level] ? '\n严重异动：' + sevLabels[sev.level] + '，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
           '，距 +100% 还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（近似口径，非交易所认定）' : '') +
         (cumLabel ? '\n累计板型：' + cumLabel + '（近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow +
@@ -766,7 +775,8 @@
         '<div class="em-stock-meta"><span>首封 ' + E(x.firstSeal || '—') + '</span>' +
         '<span class="' + clsPct + '">封 ' + N(seal) + '%</span></div>' +
         '<div class="em-stock-meta"><span class="' + sealCls + '">' + (br === 0 ? '零炸板' : '炸板 ' + br + ' 次') + '</span>' +
-        '<span>换手 ' + N(x.turnover) + '%</span></div>' + cumTag + '</div>';
+        '<span>换手 ' + N(x.turnover) + '%</span></div>' + cumTag +
+        (resultTag ? '<div class="em-next-row">' + resultTag + '</div>' : '') + '</div>';
     };
     const tiersHtml = [...byBoard.keys()].sort((a, b) => b - a).map(b => {
       const list = byBoard.get(b).slice().sort((a, c) =>
@@ -979,7 +989,9 @@
       '</div></div>' +
       (ladderIsHistory && S.ladderDate !== m.poolDate ? '<div class="note-box" style="margin:0 0 8px">历史回放：' +
         E(String(S.ladderDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + ' 的' + (S.ladderKind === 'dt' ? '跌停' : '涨停') + '池（来源：' + E(S.ladderData.source || '东方财富') +
-        '），分层与板块标注按当日结构判定；' + ((S.ladderMarks.seed || S.ladderMarks.edge) ? '彩色边框与 ★ 角标由该日及之前的数据单独计算，不使用今日回测结果。' : '') + '<b>这是已发生的历史行情，不是今日机会。</b></div>' : '') +
+        '），分层与板块标注按当日结构判定；' + ((S.ladderMarks.seed || S.ladderMarks.edge) ? '彩色边框与 ★ 角标由该日及之前的数据单独计算，不使用今日回测结果。' : '') +
+        '带概率标记的个股卡片下方标出<b>次日实际结果</b>（晋级 / 持平 / 炸板 / 未再涨停），用于与当时的概率对照，是已发生的事实、事后验证不构成任何预测能力证明。' +
+        '<b>这是已发生的历史行情，不是今日机会。</b></div>' : '') +
       (S.ladderKind === 'dt'
         ? dtSummary +
           '<div class="em-ladder">' + (S.ladderLoading ? '<div class="empty">载入历史天梯…</div>' : (dtTiersHtml || '<div class="empty">当日无跌停标的</div>')) + '</div>' +
