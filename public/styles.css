@@ -172,6 +172,13 @@ tbody tr.clickable{cursor:pointer}
 .review-theme-concept .theme-card-concept{border-left-color:var(--blue2)}
 .concept-tag{background:var(--blue-bg);color:var(--blue2);border-color:#cfe0f7;font-weight:700}
 .theme-meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+/* 题材量价数据条：封流比 / 炸板次数 / 次日晋级率 */
+.theme-quant{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 9px}
+.theme-quant>span{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:10.5px;line-height:1.5;border:1px solid var(--line);background:#f7f9fc;color:var(--ink2);cursor:help;font-variant-numeric:tabular-nums}
+.theme-quant .tq-seal{border-color:#e6d9f6;background:var(--purple-bg);color:var(--purple);font-weight:700}
+.theme-quant .tq-rate{border-color:#f3cfcf;background:var(--up-bg);color:var(--up)}
+.theme-quant .tq-rate b{font-weight:800;font-size:11.5px}
+.theme-quant .tq-rate i{font-style:normal;color:var(--muted);font-size:9.5px;font-weight:400}
 .theme-dragons{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 9px}
 .th-dragon{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font-size:11px;line-height:1.5;border:1px solid var(--line);background:#f7f9fc;color:var(--ink2);cursor:help}
 .th-dragon b{font-size:9.5px;font-weight:700;padding:0 3px;border-radius:3px;color:#fff;letter-spacing:.2px}

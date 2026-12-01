@@ -850,10 +850,30 @@
             '<span class="th-dragon-b">' + d.boards + '板</span></span>';
         }).join('') + '</div>'
       : '');
+    // 题材量价数据条：封流比 / 炸板次数 / 次日晋级率（行业与概念共用同一套字段）
+    const themeQuantRow = t => {
+      const seal = t.avgSealRatio === null || t.avgSealRatio === undefined
+        ? '封流比 —'
+        : '封流比 ' + N(t.avgSealRatio) + '%';
+      const sealTip = '题材内涨停股封单/流通市值均值' +
+        (t.strongSeal !== undefined ? '；≥1% 强封 ' + t.strongSeal + ' 只' : '') +
+        (t.maxSealRatio !== null && t.maxSealRatio !== undefined ? '，最高 ' + N(t.maxSealRatio) + '%' : '');
+      const brk = '炸板 ' + (t.brokenTimes || 0) + ' 次';
+      const brkTip = '题材内涨停股当日炸板次数合计（零炸板 ' + (t.cleanSeal || 0) + ' 只）；另有炸板池 ' + (t.broken || 0) + ' 家、炸板率 ' + (t.negRate === null ? '—' : N(t.negRate) + '%');
+      const rate = t.promo ? N(t.promo.rate) + '%' : '—';
+      const rateTip = t.promo
+        ? '历史同题材涨停股次日继续涨停（连板数增加）的回测比例 ' + t.promo.rate + '%（样本 n=' + t.promo.n + '，晋级 ' + t.promo.advanced + '）；仅作题材强度辅助观察，非买入信号'
+        : '历史数据不足，暂不统计';
+      return '<div class="theme-quant">' +
+        '<span class="tq-seal" title="' + E(sealTip) + '">' + E(seal) + '</span>' +
+        '<span class="tq-brk" title="' + E(brkTip) + '">' + E(brk) + '</span>' +
+        '<span class="tq-rate" title="' + E(rateTip) + '">晋级率 <b>' + E(rate) + '</b>' + (t.promo ? '<i>n=' + t.promo.n + '</i>' : '') + '</span>' +
+        '</div>';
+    };
     const themes = (rv.topThemes || []).map(t =>
       '<div class="info-card theme-card"><h4>' + E(t.name) + ' <span class="mini-tag">' + t.count + ' 只涨停</span></h4>' +
       '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
-      dragonRow(t) +
+      dragonRow(t) + themeQuantRow(t) +
       '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
       '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
       (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（新浪财经板块行情）</p>' : '') +
@@ -866,7 +886,7 @@
       ? cts.map(t =>
           '<div class="info-card theme-card theme-card-concept"><h4>' + E(t.name) + ' <span class="mini-tag concept-tag">概念</span><span class="mini-tag">' + t.count + ' 只涨停</span></h4>' +
           '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
-          dragonRow(t) +
+          dragonRow(t) + themeQuantRow(t) +
           '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
           '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
           '<p style="margin-top:5px"><b>概念成分：</b>' + E((t.memberNames || []).join('、')) + '（跨行业，按新浪概念板块成分归组）</p>' +
@@ -966,7 +986,7 @@
       '<div class="sub-sec-head" style="margin-top:2px;padding-top:0;border-top:none"><h4>主线题材与生命周期</h4>' + src('行业口径＝东财涨停池行业归属；概念口径＝新浪概念板块成分，交易日 ' + (m.poolDate || '—')) + '</div>' +
       '<div class="review-theme-list">' + (themes || '<div class="empty">当前无涨停题材分组数据</div>') + '</div>' +
       conceptSectionHtml +
-      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。</div>' +
+      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按新浪成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。</div>' +
       '</div>' +
       '<div class="card pad"><div class="em-ladder-head">' +
       '<h4 style="font-size:12.5px;margin-bottom:6px">天梯 <span class="small muted" style="font-weight:400">' +

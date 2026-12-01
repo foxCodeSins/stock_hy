@@ -240,8 +240,14 @@ async function buildDashboard(query) {
 
   // 4) 市场结构 / 题材 / 复盘
   const ov = an.marketOverview(universe, indices, pools);
-  const themes = an.buildThemes(pools, boards);
-  const conceptThemes = an.buildConceptThemes(pools, boards, conceptMap);
+  // 题材次日晋级率回测：行业按涨停池行业归属分组；概念按当日成分映射分组（一股可属多概念）。
+  // 冷启动历史未就绪时返回空统计，卡片自动隐藏该指标，不阻塞主看板。
+  const industryPromo = an.themePromotionStats(prevHistory);
+  const conceptPromo = Object.keys(conceptMap).length
+    ? an.themePromotionStats(prevHistory, x => conceptMap[x.code] || [])
+    : null;
+  const themes = an.buildThemes(pools, boards, industryPromo);
+  const conceptThemes = an.buildConceptThemes(pools, boards, conceptMap, conceptPromo);
   const review = an.reviewPlan(ov, themes, pools);
 
   // 5) 需要实时快照的代码池
@@ -342,7 +348,7 @@ async function buildDashboard(query) {
   };
 
   // 概率随主看板一起下发（按所选窗口缓存；冷启动不阻塞，后台算完后下次刷新带上）
-  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按新浪概念板块成分股把当日涨停股重新分组（一只票可属多个概念），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats };
+  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按新浪概念板块成分股把当日涨停股重新分组（一只票可属多个概念），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats };
 }
 
 /* ─────────── 涨停回调到支撑位（独立模块，避免拖慢主看板） ─────────── */
