@@ -201,7 +201,7 @@
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
     newsInterval: 30, newsWindow: 72, newsPaused: false, newsFilter: 'all',
-    newsKeyword: '', newsMethodOpen: false, newsShowAll: false,
+    newsKeyword: '', newsMethodOpen: false, newsShowAll: false, newsCollapsed: false,
     newsTimer: null, newsTickTimer: null, newsNextAt: 0, newsCodes: '',
     en: null, enLoading: false, enError: null, enOpts: { days: 8 },
     chart: { open: false, code: null, name: null, period: 'minute', data: null, loading: false, error: null, view: null, geom: null, lockIdx: null, docked: false },
@@ -3081,7 +3081,8 @@
 
     const head = '<div class="nw-head"><div class="nw-title-line"><h4>消息面 · 实时监控</h4>' +
       '<span class="nw-status ' + statusCls + '" id="nwStatus"><i></i>' + status + '</span>' +
-      '<span class="small muted">公告 / 7×24 快讯 / 财经资讯 · 规则归类</span></div>' +
+      '<span class="small muted">' + (S.newsCollapsed ? '已折叠 · 后台继续监控' : '公告 / 7×24 快讯 / 财经资讯 · 规则归类') + '</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm nw-collapse" id="nwCollapse" aria-expanded="' + (S.newsCollapsed ? 'false' : 'true') + '" title="' + (S.newsCollapsed ? '展开消息面板' : '折叠消息面板') + '">' + (S.newsCollapsed ? '展开 ▾' : '折叠 ▴') + '</button></div>' +
       '<div class="nw-ctl">' +
       '<label class="small muted">轮询 <select class="sel" id="nwInterval">' + intervalOpts + '</select></label>' +
       '<label class="small muted">窗口 <select class="sel" id="nwWindow">' + windowOpts + '</select></label>' +
@@ -3123,8 +3124,9 @@
     const foot = '<div class="nw-foot small muted">' + (m ? E(m.note) : '首轮加载将建立消息基线，之后按轮询间隔标记新增。') +
       ' · 消息面不参与龙头评分，也不改写一致度 / 分歧度与明日剧本；不构成投资建议。</div>';
 
-    box.innerHTML = head + statusbar + (kpis ? '<div class="nw-kpis">' + kpis + '</div>' : '') +
-      (err ? '' : alertHtml + stream) + method + foot;
+    box.classList.toggle('nw-collapsed', S.newsCollapsed);
+    box.innerHTML = head + '<div class="nw-body">' + statusbar + (kpis ? '<div class="nw-kpis">' + kpis + '</div>' : '') +
+      (err ? '' : alertHtml + stream) + method + foot + '</div>';
 
     const bind = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
     bind('nwInterval', 'onchange', e => { S.newsInterval = Number(e.target.value); scheduleNews(S.newsInterval); renderNewsPanel(); });
@@ -3146,6 +3148,7 @@
       const el = $('nwMethodBox'); if (el) el.style.display = S.newsMethodOpen ? '' : 'none';
       $('nwMethod').textContent = (S.newsMethodOpen ? '收起' : '查看') + '监控口径';
     });
+    bind('nwCollapse', 'onclick', () => { S.newsCollapsed = !S.newsCollapsed; renderNewsPanel(); });
     bind('nwMore', 'onclick', () => { S.newsShowAll = !S.newsShowAll; renderNewsPanel(); });
   }
 
