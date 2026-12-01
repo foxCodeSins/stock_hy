@@ -54,7 +54,7 @@ input:focus,select:focus{border-color:var(--blue2);box-shadow:0 0 0 2px rgba(47,
 .global-live i{width:6px;height:6px;border-radius:50%;background:var(--down);animation:gPulse 1.6s ease-in-out infinite}
 @keyframes gPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
 @media(prefers-reduced-motion:reduce){.global-live i{animation:none}}
-.global-groups{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.global-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
 .ggroup{min-width:0}
 .ggroup-label{font-size:10.5px;color:var(--muted);margin-bottom:5px;font-weight:700}
 .ggroup-cells{display:flex;flex-wrap:wrap;gap:8px}
