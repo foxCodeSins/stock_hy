@@ -5008,8 +5008,63 @@
     return a.join('');
   }
 
+  /* 图表左侧题材栏：题材标签 / 板块行业 / 概念 / 当日涨停异动原因，数据来自 /api/stock/profile */
+  function smProfileTags(arr, empty) {
+    const a = (Array.isArray(arr) ? arr : []).filter(Boolean);
+    if (!a.length) return '<div class="sm-profile-empty">' + E(empty) + '</div>';
+    return '<div class="sm-profile-tags">' + a.map(x => '<span class="sm-profile-tag">' + E(x) + '</span>').join('') + '</div>';
+  }
+  function smProfileInnerHtml(p) {
+    const lk = p.limitUp || {};
+    const reason = lk.reason
+      ? '<div class="sm-profile-reason">' + E(lk.reason) + '</div>'
+      : '<div class="sm-profile-reason is-none">' + E(lk.isLimitUp ? '已进入涨停池，但原因字段为空' : '当日未涨停，无涨停异动原因') + '</div>';
+    const meta = [lk.date, lk.limitUpType, lk.highDays, lk.source].filter(Boolean).map(x => E(x)).join(' · ');
+    const group = (label, html) => '<div class="sm-profile-group"><div class="sm-profile-label">' + label + '</div>' + html + '</div>';
+    return '<div class="sm-profile-card">' +
+      '<div class="sm-profile-h"><b>公司题材 · 板块 · 概念</b><span>' + E(p.market || '') + '</span></div>' +
+      group('题材标签', smProfileTags(p.themes, '当日未涨停，无题材标签')) +
+      group('板块 / 行业', smProfileTags(p.industry, '未匹配到公开板块')) +
+      group('概念', smProfileTags(p.concepts, '候选概念板块中未命中')) +
+      '<div class="sm-profile-group is-reason"><div class="sm-profile-label">今日涨停异动原因</div>' + reason +
+      (meta ? '<div class="sm-profile-meta">' + meta + '</div>' : '') + '</div>' +
+      '<div class="sm-profile-note">' + E(p.note || '') + (lk.note ? '<br>' + E(lk.note) : '') + '</div>' +
+      '</div>';
+  }
+  function smProfileSideHtml() {
+    const p = S.chart && S.chart.profile;
+    const inner = p && p.code === S.chart.code
+      ? smProfileInnerHtml(p)
+      : '<div class="sm-profile-card is-loading">题材 / 板块 / 概念 / 涨停原因载入中…</div>';
+    return '<div class="sm-profile-side" id="smProfileSide">' + inner + '</div>';
+  }
+  function loadStockProfile(code) {
+    if (!code || !S.chart || S.chart.code !== code) return;
+    if ((S.chart.profile || {}).code === code || S.chart._profileLoading === code) return;
+    S.chart._profileLoading = code;
+    fetch('/api/stock/profile?code=' + encodeURIComponent(code), { cache: 'no-store' })
+      .then(r => r.json())
+      .then(j => {
+        if (S.chart._profileLoading === code) S.chart._profileLoading = null;
+        if (!S.chart || S.chart.code !== code) return;
+        const box = $('smProfileSide');
+        if (!box) return;
+        if (j.error) { box.innerHTML = '<div class="sm-profile-card is-loading">题材信息暂不可用：' + E(j.error) + '</div>'; return; }
+        S.chart.profile = j;
+        box.innerHTML = smProfileInnerHtml(j);
+      })
+      .catch(() => {
+        if (S.chart && S.chart._profileLoading === code) S.chart._profileLoading = null;
+        const box = $('smProfileSide');
+        if (box && S.chart && S.chart.code === code) box.innerHTML = '<div class="sm-profile-card is-loading">题材信息暂不可用（接口异常）</div>';
+      });
+  }
+
   function renderStockChart() {
     const j = S.chart.data; if (!j) return;
+    const profileCode = S.chart.code;
+    // 异步补题材栏，不阻塞分时 / K线渲染；切换周期后复用已取到的结果
+    setTimeout(() => loadStockProfile(profileCode), 0);
     const per = S.chart.period;
     if (per === 'minute') {
       const hist = !!S.chart.histDate;
@@ -5041,9 +5096,9 @@
         // 历史模式传空 quote：不画"竞价开盘"虚线、不用今日昨收当历史日基准（改用该日首分钟价为基准）
         ? '<div class="sm-minute-chart">' + smMinuteSvg(rows, hist ? {} : q, md.date, seal) + '</div>'
         : '<div class="empty">' + E(md.reason || '分时数据暂不可用') + '</div>';
-      $('smBody').innerHTML = histBar + fundBar + (sidePanel
-        ? '<div class="sm-minute-layout">' + chartHtml + sidePanel + '</div>'
-        : chartHtml);
+      $('smBody').innerHTML = histBar + fundBar +
+        '<div class="sm-minute-layout' + (sidePanel ? ' has-side' : '') + '">' +
+        smProfileSideHtml() + chartHtml + (sidePanel || '') + '</div>';
       if (hist) {
         const iv = E(md.intervalLabel || '分钟线');
         const srcName = E(md.source || '公开行情接口');
@@ -5090,7 +5145,7 @@
       const chartHtml = days.length >= 2
         ? '<div class="sm-minute-chart">' + smFiveDaySvg(md, q) + '</div>'
         : '<div class="empty">' + E(md.reason || '五日分时数据暂不可用') + '</div>';
-      $('smBody').innerHTML = '<div class="sm-minute-layout">' + chartHtml + sidePanel + '</div>';
+      $('smBody').innerHTML = '<div class="sm-minute-layout has-side">' + smProfileSideHtml() + chartHtml + sidePanel + '</div>';
       $('smFoot').innerHTML = '<div class="note-box"><b>五日分时口径：</b>连续展示最近 <b>' + days.length + '</b> 个交易日的 1 分钟分时（腾讯证券），' +
         '每天以<b>各自昨收</b>（取日K前一交易日收盘）为基准换算涨跌幅，故横轴 5 天纵向可比、段间不连线；红色为昨收之上、绿色为昨收之下，成交量按各日独立刻度。' +
         (approxCnt ? '<b class="warn">' + approxCnt + ' 天昨收取日K失败，已用当日首分钟价兜底</b>，该日涨跌幅基准可能有偏差。' : '') +
@@ -5141,6 +5196,7 @@
     const csvg = chip ? smChipSvg(chip, range) : '<div class="empty">筹码峰数据不足</div>';
     $('smBody').innerHTML =
       '<div class="sm-hd-layout">' +
+        smProfileSideHtml() +
         '<div class="sm-chart-block sm-kline-block"><div class="sm-block-head"><h4>' + (per === 'day' ? '日K' : '周K') + '线图（蜡烛 + 成交量 + 均线）' +
           (per === 'day' ? '<span class="small muted"> · 涨停日悬停看封流比（封单/流通）</span>' : '') + '</h4>' +
         '<div class="sm-k-tools">' +

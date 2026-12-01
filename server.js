@@ -661,6 +661,101 @@ async function getStockChart(query) {
   };
 }
 
+/* ─────────── 个股题材/板块/概念/涨停原因（分时 / 日K / 周K 左侧信息栏） ─────────── */
+// 板块映射构建一次缓存 10 分钟：49 个行业节点全量 + 14 个非宽基概念节点，
+// 后续不同个股直接查表，避免每次打开图表都扫全市场板块。
+const boardMapCache = createCache(600000);
+const profileCache = createCache(300000);
+
+async function getStockBoardMaps() {
+  return cachedCall(boardMapCache, 'stock:board-maps', false, async () => {
+    const boards = await ds.getSectorBoards().catch(() => ({ industry: [], concept: [], asOf: null }));
+    const inds = boards.industry || [];
+    const indSets = await limitedMap(inds, 8, async b => {
+      try { return { name: b.name, set: await ds.getSectorMembers(b.node) }; } catch (e) { return null; }
+    });
+    const industryMap = {};
+    indSets.forEach(m => {
+      if (!m || !m.set || !m.set.size) return;
+      m.set.forEach(c => { (industryMap[c] = industryMap[c] || []).push(m.name); });
+    });
+
+    const conceptBoards = (boards.concept || []).filter(b => {
+      const n = String(b.name || '');
+      return !/指数|50|300|500|1000|MSCI|富时|标普|沪股通|深股通|融资融券|机构重仓|基金重仓|预盈|预增|输配电气/.test(n);
+    });
+    const byPct = (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0);
+    const cand = [...new Map([
+      ...[...conceptBoards].sort(byPct).slice(0, 10),
+      ...[...conceptBoards].sort((a, b) => (Number(b.members) || 0) - (Number(a.members) || 0)).slice(0, 6)
+    ].map(b => [b.node, b])).values()].slice(0, 14);
+    const conSets = await limitedMap(cand, 6, async b => {
+      try { return { name: b.name, set: await ds.getSectorMembers(b.node) }; } catch (e) { return null; }
+    });
+    const conceptMap = {};
+    conSets.forEach(m => {
+      if (!m || !m.set || !m.set.size) return;
+      m.set.forEach(c => { (conceptMap[c] = conceptMap[c] || []).push(m.name); });
+    });
+    return {
+      industryMap, conceptMap, conceptNames: cand.map(b => b.name),
+      industryBoardCount: inds.length, conceptBoardCount: cand.length,
+      asOf: boards.asOf || null, source: ds.SOURCE_META.sina.label
+    };
+  });
+}
+
+async function getStockProfile(code, force) {
+  return cachedCall(profileCache, code, !!force, async () => {
+    const [maps, ths, pools] = await Promise.all([
+      getStockBoardMaps(),
+      ds.getThsLimitUpReasons().catch(() => ({ byCode: {}, count: 0, date: null, source: null, reason: '同花顺涨停原因接口暂不可用' })),
+      ds.getPools().catch(() => ({ zt: [], zb: [], dt: [], date: null }))
+    ]);
+    const zt = (pools.zt || []).find(r => String(r && r.code) === code) || null;
+    const zb = (pools.zb || []).find(r => String(r && r.code) === code) || null;
+    const reasonInfo = ths.byCode[code] || null;
+    const emIndustry = String((zt || zb || {}).industry || '').trim();
+    const splitTags = s => String(s || '').split(/[+＋、,，]/).map(x => x.trim()).filter(Boolean).slice(0, 12);
+    const themes = reasonInfo ? splitTags(reasonInfo.reason) : [];
+    const industry = [...(maps.industryMap[code] || [])];
+    if (emIndustry && industry.indexOf(emIndustry) < 0) industry.unshift(emIndustry);
+    const concepts = maps.conceptMap[code] || [];
+
+    let limitNote;
+    if (reasonInfo) {
+      limitNote = '当日涨停异动原因取同花顺涨停池 reason_type 原文；题材标签由该字段按 + / 、 拆分，非公司公告原文。';
+    } else if (ths.reason) {
+      limitNote = '涨停原因接口本次不可用：' + ths.reason + '；未取得原因时不推测。';
+    } else {
+      limitNote = '当日未进入同花顺涨停池，无涨停异动原因记录。';
+    }
+    return {
+      code, market: ds.boardOf(code),
+      themes, industry, concepts,
+      limitUp: {
+        date: pools.date || ths.date || null,
+        isLimitUp: !!(zt || reasonInfo),
+        reason: reasonInfo ? reasonInfo.reason : (emIndustry || null),
+        limitUpType: reasonInfo ? reasonInfo.limitUpType : null,
+        highDays: zt ? (zt.boards ? zt.boards + '板' : null) : (reasonInfo ? reasonInfo.highDays : null),
+        source: reasonInfo ? ths.source : (emIndustry ? ds.SOURCE_META.emPool.label : null),
+        note: limitNote
+      },
+      sources: {
+        industry: '新浪行业板块成分归属' + (emIndustry ? '；当日涨停股优先显示东方财富涨停池行业字段' : ''),
+        concept: '新浪概念板块成分归属（涨幅前 10 + 覆盖面前 6，已排除指数/宽基/沪股通等泛概念）',
+        theme: '同花顺涨停池 reason_type 原文拆分',
+        reason: ths.source || null,
+        boardCount: { industry: maps.industryBoardCount, concept: maps.conceptBoardCount },
+        asOf: maps.asOf || null
+      },
+      note: '板块/概念均为公开板块成分归属，不等于公司自述业务；概念仅覆盖上述候选板块，不代表全部概念。题材与涨停原因仅在当日进入涨停池时可得，不构成投资建议。',
+      asOf: new Date().toISOString()
+    };
+  });
+}
+
 async function getPullback(query, force) {
   return cachedCall(pullCache, cleanCacheKey(query), force, () => buildPullback(query));
 }
@@ -2085,6 +2180,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/kline') return sendJson(res, { code: q.code, kline: await ds.getKline(q.code, Number(q.limit) || 90), source: '腾讯证券日K(前复权)' });
     if (u.pathname === '/api/stock/chart') return sendJson(res, await getStockChart(q));
+    if (u.pathname === '/api/stock/profile') {
+      const code = String(q.code || '').replace(/\D/g, '').slice(0, 6);
+      if (!/^\d{6}$/.test(code)) return sendJson(res, { error: '缺少有效的 6 位股票代码' }, 400);
+      return sendJson(res, await getStockProfile(code, !!q.force));
+    }
     if (u.pathname === '/api/stock/minute') {
       const code = String(q.code || '').replace(/\D/g, '').slice(0, 6);
       if (!/^\d{6}$/.test(code)) return sendJson(res, { error: '缺少有效的 6 位股票代码' }, 400);

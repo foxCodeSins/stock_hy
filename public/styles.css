@@ -320,11 +320,12 @@ ul.tight li{margin-bottom:2px}
 .ss-foot{padding:6px 10px;font-size:10px;color:var(--muted);background:#f8fafc;border-top:1px solid var(--line2)}
 .sm-minute-chart{padding:6px 8px;display:flex;justify-content:center}
 .sm-minute-chart .sm-chart-svg{width:100%;max-width:1000px;height:auto;display:block}
-/* 分时图 + 右侧信息栏（参考东方财富：现价快照 / 涨停封单） */
-.sm-minute-layout{display:flex;align-items:stretch;gap:10px}
-.sm-minute-layout .sm-minute-chart{flex:1 1 auto;min-width:0}
+/* 分时图 + 左侧题材栏 + 右侧信息栏（参考东方财富：现价快照 / 涨停封单） */
+.sm-minute-layout{display:grid;grid-template-columns:236px minmax(0,1fr);gap:10px;align-items:start}
+.sm-minute-layout.has-side{grid-template-columns:236px minmax(0,1fr) 244px}
+.sm-minute-layout .sm-minute-chart{min-width:0}
 .sm-minute-layout .sm-chart-svg{max-width:none}
-.sm-minute-side{flex:0 0 244px;width:244px;display:flex;flex-direction:column;gap:9px}
+.sm-minute-side{display:flex;flex-direction:column;gap:9px}
 .sm-side-quote,.sm-side-seal{border:1px solid var(--line);border-radius:8px;background:#fff;padding:8px 10px}
 .sm-side-h{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:11px;font-weight:700;color:var(--ink2);padding-bottom:5px;margin-bottom:3px;border-bottom:1px solid var(--line2)}
 .sm-side-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11.5px;line-height:1.7}
@@ -346,7 +347,26 @@ ul.tight li{margin-bottom:2px}
 .sm-side-seal.is-down .sm-side-row b.seal-amt{color:#0f7b52}
 .sm-side-seal-foot{font-size:9.5px;color:var(--muted);border-top:1px dashed rgba(0,0,0,.08);margin-top:5px;padding-top:4px}
 .sm-side-seal-none{font-size:11px;color:var(--muted);padding:6px 0 2px}
-@media(max-width:1100px){.sm-minute-layout{flex-direction:column}.sm-minute-side{flex:1 1 auto;width:auto;flex-direction:row;flex-wrap:wrap}.sm-minute-side>*{flex:1 1 220px}}
+/* 图表左侧：公司题材 / 板块 / 概念 / 当日涨停异动原因 */
+.sm-profile-side{min-width:0}
+.sm-profile-card{border:1px solid var(--line);border-radius:8px;background:#fff;padding:9px 10px;font-size:11px;line-height:1.55}
+.sm-profile-card.is-loading{color:var(--muted);font-size:11px;padding:14px 10px}
+.sm-profile-h{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid var(--line2)}
+.sm-profile-h b{font-size:11.5px;color:var(--ink2)}
+.sm-profile-h span{font-size:10px;color:var(--muted);white-space:nowrap}
+.sm-profile-group{margin-bottom:9px}
+.sm-profile-label{font-size:10px;color:var(--muted);margin-bottom:3px}
+.sm-profile-tags{display:flex;flex-wrap:wrap;gap:4px}
+.sm-profile-tag{display:inline-block;padding:2px 6px;border-radius:4px;background:#f4f8ff;border:1px solid #d9e6fb;color:#2f6fd0;font-size:10.5px;line-height:1.4}
+.sm-profile-group:nth-of-type(4) .sm-profile-tag{background:#f2fbf7;border-color:#c7e9d8;color:#0f7b52}
+.sm-profile-empty{font-size:10.5px;color:var(--muted);background:#f8fafc;border:1px dashed var(--line2);border-radius:5px;padding:4px 6px}
+.sm-profile-group.is-reason{margin-bottom:7px;padding-top:7px;border-top:1px dashed var(--line2)}
+.sm-profile-reason{font-size:11.5px;color:var(--up);font-weight:650;line-height:1.6;word-break:break-all}
+.sm-profile-reason.is-none{color:var(--muted);font-weight:400;font-size:10.5px}
+.sm-profile-meta{font-size:9.5px;color:var(--muted);margin-top:3px;word-break:break-all}
+.sm-profile-note{font-size:9.5px;color:var(--muted);line-height:1.55;border-top:1px solid var(--line2);padding-top:6px}
+@media(max-width:1250px){.sm-minute-layout,.sm-minute-layout.has-side{grid-template-columns:220px minmax(0,1fr)}.sm-minute-layout.has-side>.sm-minute-side{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.sm-minute-layout.has-side>.sm-minute-side>*{flex:1 1 220px}}
+@media(max-width:900px){.sm-minute-layout,.sm-minute-layout.has-side{grid-template-columns:1fr}.sm-minute-layout.has-side>.sm-minute-side{grid-column:auto}}
 
 /* 昨日连板天梯今日晋级情况 */
 .pl-summary{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-bottom:11px}
@@ -911,7 +931,9 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .sm-tab.active{background:var(--blue);border-color:var(--blue);color:#fff}
 .sm-tabs-hint{margin-left:auto;font-size:11px;color:var(--muted);text-align:right}
 .sm-body{padding:14px 18px;overflow:auto;flex:1}
-.sm-hd-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+.sm-hd-layout{display:grid;grid-template-columns:236px minmax(0,1fr) 320px;gap:12px;align-items:start}
+@media(max-width:1350px){.sm-hd-layout{grid-template-columns:220px minmax(0,1fr)}.sm-hd-layout .sm-chip-block{grid-column:1/-1}}
+@media(max-width:900px){.sm-hd-layout{grid-template-columns:1fr}.sm-hd-layout .sm-chip-block{grid-column:auto}}
 .sm-chart-block{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
 .sm-kline-block{min-width:0}
 .sm-block-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:10px 13px;border-bottom:1px solid var(--line2);background:#fbfcfe;flex-wrap:wrap}
