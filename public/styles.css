@@ -189,6 +189,12 @@ tbody tr.clickable{cursor:pointer}
 .th-dragon.d2 b{background:var(--warn)}
 .th-dragon.d3{border-color:#cfe0f7;background:var(--blue-bg)}
 .th-dragon.d3 b{background:var(--blue2)}
+/* 龙一/龙二/龙三个股量价条：封流比 / 炸板次数 / 个股历史晋级率 */
+.th-dragon-q{display:inline-flex;gap:3px;margin-left:2px}
+.th-dragon-q i{font-style:normal;font-size:9.5px;font-weight:600;padding:0 3px;border-radius:3px;background:#f0f3f7;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.th-dragon-q .dq-seal{color:var(--purple);background:var(--purple-bg)}
+.th-dragon-q .dq-brk{color:var(--warn);background:var(--warn-bg)}
+.th-dragon-q .dq-rate{color:var(--up);background:var(--up-bg)}
 .plan-row{display:grid;grid-template-columns:1.1fr 1.2fr 1.1fr;gap:0;border-bottom:1px solid var(--line2);padding:10px 0;font-size:12px}
 .plan-row:last-child{border-bottom:none}
 .plan-row .col{padding:0 12px;border-right:1px solid var(--line2)}

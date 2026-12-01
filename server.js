@@ -196,14 +196,15 @@ async function buildDashboard(query) {
   delete f._;
 
   // 1) 四路数据并行
-  const [universe, pools, indices, boards, prevHistory, fundFlow, globalMarkets] = await Promise.all([
+  const [universe, pools, indices, boards, prevHistory, fundFlow, globalMarkets, longHistory] = await Promise.all([
     ds.getUniverse().catch(() => ({ list: [], count: 0, asOf: new Date().toISOString() })),
     ds.getPools().catch(() => ({ zt: [], qs: [], zb: [], dt: [], date: '', asOf: new Date().toISOString() })),
     ds.getIndices().catch(() => []),
     ds.getSectorBoards().catch(() => ({ industry: [], concept: [], asOf: new Date().toISOString() })),
     ds.getPoolFullHistory(15).catch(() => ({ dates: [], byDate: {}, note: '' })),
     ds.getFundFlow().catch(() => ({ boards: [], totalNet: null, reason: '资金流暂不可用' })),
-    ds.getGlobalMarkets().catch(() => ({ rows: [], source: null, note: '全球行情暂不可用' }))
+    ds.getGlobalMarkets().catch(() => ({ rows: [], source: null, note: '全球行情暂不可用' })),
+    ds.getLongPoolHistory(60).catch(() => ({ dates: [], byDate: {}, source: null }))
   ]);
 
   // 2) 板块筛选解析（新浪板块成分股）
@@ -241,10 +242,12 @@ async function buildDashboard(query) {
   // 4) 市场结构 / 题材 / 复盘
   const ov = an.marketOverview(universe, indices, pools);
   // 题材次日晋级率回测：行业按涨停池行业归属分组；概念按当日成分映射分组（一股可属多概念）。
-  // 冷启动历史未就绪时返回空统计，卡片自动隐藏该指标，不阻塞主看板。
-  const industryPromo = an.themePromotionStats(prevHistory);
+  // 用 60 日长窗口保证题材/个股样本量；冷启动历史未就绪时退回 15 日窗口。
+  // 返回空统计时卡片自动隐藏该指标，不阻塞主看板。
+  const promoHistory = (longHistory && longHistory.dates && longHistory.dates.length > 1) ? longHistory : prevHistory;
+  const industryPromo = an.themePromotionStats(promoHistory);
   const conceptPromo = Object.keys(conceptMap).length
-    ? an.themePromotionStats(prevHistory, x => conceptMap[x.code] || [])
+    ? an.themePromotionStats(promoHistory, x => conceptMap[x.code] || [])
     : null;
   const themes = an.buildThemes(pools, boards, industryPromo);
   const conceptThemes = an.buildConceptThemes(pools, boards, conceptMap, conceptPromo);

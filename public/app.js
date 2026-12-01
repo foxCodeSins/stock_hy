@@ -842,12 +842,22 @@
 
     const dragonRow = t => (t.dragons && t.dragons.length
       ? '<div class="theme-dragons">' + t.dragons.map(d => {
-          const dragonTip = E(d.code + ' · ' + d.boards + ' 板 · 封单比 ' + (d.sealRatio === null ? '—' : N(d.sealRatio) + '%') + ' · 首封 ' + (d.firstSeal || '—') + ' · 按连板高度→封单比→首封时间机械排名');
+          const sealTxt = d.sealRatio === null || d.sealRatio === undefined ? '—' : N(d.sealRatio) + '%';
+          const rateTxt = d.promo ? N(d.promo.rate) + '%' : '—';
+          const dragonTip = E(d.code + ' · ' + d.boards + ' 板 · 封流比 ' + sealTxt + ' · 炸板 ' + (d.brokenCount || 0) +
+            ' 次 · 首封 ' + (d.firstSeal || '—') +
+            (d.promo ? ' · 个股历史晋级率 ' + d.promo.rate + '%（n=' + d.promo.n + '，样本为近 60 日该股涨停后次日继续涨停的比例）' : '') +
+            ' · 按连板高度→封单比→首封时间机械排名');
           return '<span class="th-dragon d' + d.rank + '">' +
             '<b>' + E(d.label) + '</b>' +
             // 股票名带 data-stock-code，走全站事件委托打开分时/日K；title 合并排名依据与点击提示
             '<span class="stock-link" data-stock-code="' + E(d.code) + '" title="' + dragonTip + '｜点击查看分时图">' + boardBadge(d.code) + E(d.name) + '</span>' +
-            '<span class="th-dragon-b">' + d.boards + '板</span></span>';
+            '<span class="th-dragon-b">' + d.boards + '板</span>' +
+            '<span class="th-dragon-q" title="' + dragonTip + '">' +
+              '<i class="dq-seal">封' + E(sealTxt) + '</i>' +
+              '<i class="dq-brk">炸' + (d.brokenCount || 0) + '</i>' +
+              '<i class="dq-rate">晋' + E(rateTxt) + '</i>' +
+            '</span></span>';
         }).join('') + '</div>'
       : '');
     // 题材量价数据条：封流比 / 炸板次数 / 次日晋级率（行业与概念共用同一套字段）
@@ -986,7 +996,7 @@
       '<div class="sub-sec-head" style="margin-top:2px;padding-top:0;border-top:none"><h4>主线题材与生命周期</h4>' + src('行业口径＝东财涨停池行业归属；概念口径＝新浪概念板块成分，交易日 ' + (m.poolDate || '—')) + '</div>' +
       '<div class="review-theme-list">' + (themes || '<div class="empty">当前无涨停题材分组数据</div>') + '</div>' +
       conceptSectionHtml +
-      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按新浪成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。</div>' +
+      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按新浪成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。<br>龙一/龙二/龙三后的<b>封 / 炸 / 晋</b>＝该股当日封流比、炸板次数、近 60 日该股涨停后次日继续涨停的回测比例（带样本量见悬停），与题材汇总口径不同，均不预测次日表现。</div>' +
       '</div>' +
       '<div class="card pad"><div class="em-ladder-head">' +
       '<h4 style="font-size:12.5px;margin-bottom:6px">天梯 <span class="small muted" style="font-weight:400">' +
