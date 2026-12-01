@@ -318,6 +318,32 @@ async function buildDashboard(query) {
   const seed = an.firstBoardSeedBacktest(prevHistory, pools, { asOf: beijingNow().now });
   ladderPool.forEach(x => { if (seed.marks[x.code]) x.seedMark = seed.marks[x.code]; });
   ladderPool.forEach(x => { if (seed.cumMarks && seed.cumMarks[x.code]) x.cumRate = seed.cumMarks[x.code]; });
+  // 题材龙头「晋X%」与连板天梯个股角标保持同一口径：直接复用天梯同款标记
+  // 优先级与天梯卡片一致：反包分档（右下角）> 首板种子（★角标）> 优势组合（★角标）
+  // 未命中任何标记的票在题材龙头也不显示，避免两处出现不同的数字。
+  const ladderPromoByCode = {};
+  const edgeCombos = (edgeStats && edgeStats.combos) || {};
+  (pools.zt || []).forEach(x => {
+    const code = x.code;
+    const cum = seed.cumMarks && seed.cumMarks[code];
+    const sd = seed.marks && seed.marks[code];
+    const eg = dragonEdges[code];
+    let p = null;
+    if (cum) p = { rate: cum.rate, n: cum.n, tier: cum.tier, source: '反包分档' };
+    else if (sd) {
+      const t = (seed.tiers || []).find(v => v.key === sd.tier);
+      p = { rate: sd.prob, n: t ? t.n : 0, tier: sd.label, source: '首板种子' };
+    } else if (eg) {
+      const c = edgeCombos[eg.role + '|' + eg.dtype];
+      if (c && typeof c.rate === 'number') p = { rate: c.rate, n: c.n || 0, promoted: c.promoted || 0, tier: eg.role + '+' + eg.dtype, source: '优势组合' };
+    }
+    if (p) ladderPromoByCode[code] = p;
+  });
+  [...themes, ...conceptThemes].forEach(t => (t.dragons || []).forEach(dr => {
+    const p = ladderPromoByCode[dr.code];
+    if (p) dr.promo = p;
+    else dr.promo = null;
+  }));
   const relay = an.relayPicks(pools, ov, themes, klineMap, quotes, filtersWithSet);
   // 昨日连板天梯今日晋级情况：用已发生的历史池 + 今日快照，保守判定晋级 / 回封 / 断板
   const prevLadder = an.prevLadderProgress(prevHistory, pools, quotes);
