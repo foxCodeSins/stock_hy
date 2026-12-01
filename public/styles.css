@@ -449,6 +449,10 @@ ul.tight li{margin-bottom:2px}
 .em-role.lead{background:var(--up-bg);color:var(--up);border:1px solid #f6cfcf}
 .em-role.core{background:var(--warn-bg);color:var(--warn);border:1px solid #f5d9a9}
 .em-role.solo{background:#f0f3f7;color:var(--muted);border:1px solid var(--line)}
+.em-role.concept{background:var(--purple-bg);color:var(--purple);border-color:#ddd2fa}
+.em-role.concept.lead{background:#ede9fe;color:#6d28d9;border-color:#ddd6fe}
+.em-role.concept.core{background:#fff7ed;color:#c2410c;border-color:#fed7aa}
+.em-role.concept.solo{background:#f5f3ff;color:#7c3aed;border-color:#ede9fe}
 .em-stock-meta{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--ink2);line-height:1.7}
 
 /* ── 天梯 tab 切换（连板 / 跌停） ── */
@@ -458,6 +462,8 @@ ul.tight li{margin-bottom:2px}
 .ld-tab + .ld-tab{border-left:1px solid var(--line)}
 .ld-tab:hover{background:#eef2f7}
 .ld-tab.active{background:var(--down);color:#fff}
+.ld-scope .ld-tab{padding:4px 9px}
+.ld-scope .ld-tab.active{background:var(--purple);color:#fff}
 .ld-marks{font-size:11px;white-space:nowrap;padding-left:2px;user-select:none}
 .ld-marks input{width:13px;height:13px;margin:0}
 /* 跌停天梯：按连续跌停天数分层（绿=跌，层级越高绿越深） */

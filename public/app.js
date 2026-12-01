@@ -73,6 +73,15 @@
   function ladderMarksSave() {
     try { localStorage.setItem(LADDER_MARKS_KEY, JSON.stringify(S.ladderMarks)); } catch (e) { /* 隐私模式下忽略 */ }
   }
+  /* ── 连板天梯地位口径：行业（东财行业归属）/ 概念（新浪概念成分，与概念主线同源） ── */
+  const LADDER_SCOPE_KEY = 'stockhy_ladder_role_scope_v1';
+  function ladderScopeLoad() {
+    try { return localStorage.getItem(LADDER_SCOPE_KEY) === 'concept' ? 'concept' : 'industry'; }
+    catch (e) { return 'industry'; }
+  }
+  function ladderScopeSave() {
+    try { localStorage.setItem(LADDER_SCOPE_KEY, S.ladderRoleScope); } catch (e) { /* 隐私模式下忽略 */ }
+  }
   /* ── 历史优势组合统计窗口（交易日数）：默认 60 个交易日，用户可切 15/30/60/90 ── */
   const EDGE_DAYS_KEY = 'stockhy_edge_days_v1';
   const EDGE_DAYS_OPTIONS = [15, 30, 60, 90];
@@ -196,8 +205,9 @@
     dgOfflineTimer: null, edgeStats: null, edgeDays: edgeDaysLoad(), edgeDaysLoading: false,
     auction: null, auctionLoading: false, auctionError: null, auctionAt: 0,
     auctionOpts: { days: 10 }, auctionMethodOpen: false,
-    ladderDate: null, ladderData: null, ladderDates: [], ladderLoading: false, ladderKind: 'zt',
+    ladderDate: null, ladderData: null, ladderDates: [], ladderLoading: false,     ladderKind: 'zt',
     ladderMarks: ladderMarksLoad(),
+    ladderRoleScope: ladderScopeLoad(),
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
     newsInterval: 30, newsWindow: 72, newsPaused: false, newsFilter: 'all',
@@ -738,12 +748,73 @@
         sectorRole.set(x.code, { role, reason, count: list.length, maxB });
       });
     });
-    const roleCls = r => r === '板块龙头' ? 'lead' : r === '反包核心' || r === '题材龙' || r === '封单核心' ? 'core' : r === '独苗' ? 'solo' : '';
+    // 概念口径：按新浪概念成分分组；一股可属多概念，按与概念主线龙一/龙二/龙三相同的排序键机械排名
+    const scopeIsConcept = S.ladderRoleScope === 'concept';
+    const conceptMap = (ladderIsHistory && S.ladderData && S.ladderData.conceptMap)
+      ? S.ladderData.conceptMap : (d.conceptMap || {});
+    const conceptRole = new Map();
+    if (scopeIsConcept) {
+      const cGroups = new Map();
+      ztAll.forEach(x => (conceptMap[x.code] || []).forEach(cname => {
+        if (!cGroups.has(cname)) cGroups.set(cname, []);
+        cGroups.get(cname).push(x);
+      }));
+      const prio = { '概念龙一': 8, '概念龙二': 7, '概念龙三': 6, '概念反包核心': 5, '概念封单核心': 4, '概念跟风': 3, '概念首板跟随': 2, '概念独苗': 1 };
+      const putRole = (x, rec) => {
+        const old = conceptRole.get(x.code);
+        if (!old || (prio[rec.role] || 0) > (prio[old.role] || 0)) conceptRole.set(x.code, rec);
+      };
+      const bOf = x => Number(x.boards) || 1, sOf = x => Number(x.sealFundRatio) || 0;
+      const cOf = x => Number(x.statCount) || bOf(x);
+      const fsOf = x => String(x.firstSeal || '99:99:99');
+      cGroups.forEach((list, cname) => {
+        if (list.length === 1) {
+          putRole(list[0], { role: '概念独苗', reason: cname + ' 概念内当日仅此 1 只涨停，无概念板块效应', concept: cname, count: 1, maxB: bOf(list[0]) });
+          return;
+        }
+        const maxB = Math.max(...list.map(bOf)), maxS = Math.max(...list.map(sOf)), maxC = Math.max(...list.map(cOf));
+        const sorted = list.slice().sort((a, b) =>
+          (bOf(b) - bOf(a)) || (sOf(b) - sOf(a)) ||
+          (fsOf(a) < fsOf(b) ? -1 : fsOf(a) > fsOf(b) ? 1 : 0) ||
+          (cOf(b) - cOf(a)) || String(a.code).localeCompare(String(b.code)));
+        sorted.forEach((x, i) => {
+          let role = '', reason = '';
+          if (i === 0) {
+            role = '概念龙一';
+            reason = cname + ' 概念内排序第 1（' + bOf(x) + ' 板，封单比 ' + N(sOf(x)) + '%），排名规则与概念主线龙一相同（分组来源：涨停原因/概念成分）';
+          } else if (i === 1) { role = '概念龙二'; reason = cname + ' 概念内排序第 2（' + bOf(x) + ' 板）'; }
+          else if (i === 2) { role = '概念龙三'; reason = cname + ' 概念内排序第 3（' + bOf(x) + ' 板）'; }
+          else if (cOf(x) === maxC && maxC > bOf(x) && maxC >= 3) {
+            role = '概念反包核心'; reason = cname + ' 概念内累计 ' + (x.statDays || '—') + ' 天 ' + maxC + ' 板，累计涨停最多';
+          } else if (sOf(x) === maxS && maxS > 0) {
+            role = '概念封单核心'; reason = cname + ' 概念内封单比最强 ' + N(maxS) + '%（' + bOf(x) + ' 板）';
+          } else if (bOf(x) >= 2) {
+            role = '概念跟风'; reason = bOf(x) + ' 板，低于 ' + cname + ' 概念内最高 ' + maxB + ' 板';
+          } else {
+            role = '概念首板跟随'; reason = '首板，' + cname + ' 概念共 ' + list.length + ' 只涨停';
+          }
+          putRole(x, { role, reason, concept: cname, count: list.length, maxB });
+        });
+      });
+    }
+    const roleCls = r => {
+      const base = r === '板块龙头' || r === '概念龙一' ? 'lead'
+        : ['反包核心', '题材龙', '封单核心', '概念龙二', '概念龙三', '概念反包核心', '概念封单核心'].indexOf(r) >= 0 ? 'core'
+        : r === '独苗' || r === '概念独苗' || r === '概念未覆盖' ? 'solo' : '';
+      return (String(r).indexOf('概念') === 0 ? 'concept ' : '') + base;
+    };
     const stockCell = x => {
       const seal = Number(x.sealFundRatio) || 0, br = Number(x.brokenCount) || 0;
       const clsPct = seal >= 1 ? 'em-seal strong' : seal >= 0.3 ? 'em-seal mid' : 'em-seal weak';
       const sealCls = br === 0 ? 'em-br none' : br <= 2 ? 'em-br some' : 'em-br many';
-      const sr = sectorRole.get(x.code) || { role: '', reason: '' };
+      const roleInfo = scopeIsConcept ? conceptRole.get(x.code) : sectorRole.get(x.code);
+      const sr = roleInfo || (scopeIsConcept
+        ? { role: '概念未覆盖', reason: '未进入当前候选概念板块成分映射，不参与概念龙头判定' }
+        : { role: '', reason: '' });
+      const conceptNames = conceptMap[x.code] || [];
+      const lineLabel = scopeIsConcept
+        ? ((roleInfo && roleInfo.concept) || conceptNames[0] || '概念未覆盖')
+        : (x.industry || '未分类');
       const edge = dgEdgeOf(x.dragonEdge);
       // 累计板型：东财 zttj 口径「近 N 日涨停 M 次」。反包票连续板数被低估，单独标出 N天M板（与明日龙头 boardLabelOf 同口径）
       const bNow = Number(x.boards) || 1;
@@ -777,7 +848,8 @@
       const resultTag = showResult
         ? '<span class="em-next tag ' + nr.cls + '" title="' + E(String(nr.nextDate || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + ' 实际：' + nr.label + '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）') + '">' + E(nr.label) + '</span>'
         : '';
-      const ttl = x.name + '(' + x.code + ') · ' + (x.industry || '—') + '\n板块地位：' + sr.role + '（' + sr.reason + '）' +
+      const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 新浪概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
+        (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
         (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
           '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' : '') +
         (sev && sevLabels[sev.level] ? '\n严重异动：' + sevLabels[sev.level] + '，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
@@ -797,7 +869,7 @@
       return '<div class="' + cardCls + (sevTag ? ' em-sev-card' : '') + '"' + corner + style + ' title="' + E(ttl) + '">' +
         (sevTag ? '<div class="em-severe-row">' + sevTag + '</div>' : '') +
         '<div class="em-stock-head"><b>' + sn(x.code, x.name) + '</b><span class="em-code">' + E(x.code) + '</span></div>' +
-        '<div class="em-stock-ind">' + E(x.industry || '—') +
+        '<div class="em-stock-ind">' + E(lineLabel) +
         (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : '') + '</div>' +
         '<div class="em-stock-meta"><span>首封 ' + E(x.firstSeal || '—') + '</span>' +
         '<span class="' + clsPct + '">封 ' + N(seal) + '%</span></div>' +
@@ -1032,6 +1104,9 @@
       '<div class="ld-ctrl">' +
       '<div class="ld-tabs"><button type="button" class="ld-tab' + (S.ladderKind === 'zt' ? ' active' : '') + '" data-kind="zt">连板天梯</button>' +
       '<button type="button" class="ld-tab' + (S.ladderKind === 'dt' ? ' active' : '') + '" data-kind="dt">跌停天梯</button></div>' +
+      '<div class="ld-tabs ld-scope" title="切换连板天梯龙头判定口径：行业=东财行业归属；概念=同花顺涨停原因+新浪概念成分，排名规则与概念主线龙一/龙二/龙三相同">' +
+      '<button type="button" class="ld-tab' + (S.ladderRoleScope === 'industry' ? ' active' : '') + '" data-scope="industry">行业龙头</button>' +
+      '<button type="button" class="ld-tab' + (S.ladderRoleScope === 'concept' ? ' active' : '') + '" data-scope="concept">概念龙头</button></div>' +
       '<select class="sel" id="ladderDate" title="切换交易日回看历史天梯">' +
       (S.ladderDates.length
         ? S.ladderDates.map(x => '<option value="' + E(x.date) + '"' + (x.date === (S.ladderDate || (m.poolDate || '')) ? ' selected' : '') + '>' +
@@ -1061,7 +1136,11 @@
             '<b style="color:#b91c1c">已达严重异动</b>（10 日累计≥+100%）、<b style="color:#b91c1c">即将严重异动</b>（再涨 1 个涨停即达）、<span style="color:#c2620f">临近严重异动</span>（再涨 2 个涨停）。' +
             '这是<b>阈值距离推算，不是交易所认定，也不是次日涨跌预测</b>；各板块细则以交易所现行规则与公司公告为准，悬停可看该股具体累计涨幅与所需涨停数。</div>' : '') +
           '<div class="note-box">空间板：' + space + '<br>梯队判读：' + E(ov.gap ? '存在断层，按 leader-game 框架属退潮前置信号，需次日 2/3 板补齐确认。' : '梯队连续无断层，情绪延续性优于断层结构。') +
-          '<br>板块地位标注规则（按东财行业分组机械判定，非投资建议）：<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
+          '<br>地位口径（非投资建议）：当前 <b>' + (scopeIsConcept ? '概念龙头' : '行业龙头') + '</b>。' +
+          (scopeIsConcept
+            ? '按同花顺当日涨停原因标签优先、新浪概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
+            : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
+          '<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
       '</div></div>' +
       '</div>' +
@@ -1103,8 +1182,15 @@
       ladderMarksSave();
       renderReview(S.data);
     };
-    $('pane-review').querySelectorAll('.ld-tab').forEach(btn => {
+    $('pane-review').querySelectorAll('.ld-tab[data-kind]').forEach(btn => {
       btn.onclick = () => { S.ladderKind = btn.dataset.kind; renderReview(S.data); };
+    });
+    $('pane-review').querySelectorAll('.ld-tab[data-scope]').forEach(btn => {
+      btn.onclick = () => {
+        S.ladderRoleScope = btn.dataset.scope === 'concept' ? 'concept' : 'industry';
+        ladderScopeSave();
+        renderReview(S.data);
+      };
     });
   }
 

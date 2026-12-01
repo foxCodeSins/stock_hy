@@ -195,7 +195,7 @@ async function buildDashboard(query) {
   const f = { ...query };
   delete f._;
 
-  // 1) 四路数据并行
+  // 1) 八路数据并行
   const [universe, pools, indices, boards, prevHistory, fundFlow, globalMarkets, longHistory] = await Promise.all([
     ds.getUniverse().catch(() => ({ list: [], count: 0, asOf: new Date().toISOString() })),
     ds.getPools().catch(() => ({ zt: [], qs: [], zb: [], dt: [], date: '', asOf: new Date().toISOString() })),
@@ -206,8 +206,8 @@ async function buildDashboard(query) {
     ds.getGlobalMarkets().catch(() => ({ rows: [], source: null, note: '全球行情暂不可用' })),
     ds.getLongPoolHistory(60).catch(() => ({ dates: [], byDate: {}, source: null }))
   ]);
-
-  // 2) 板块筛选解析（新浪板块成分股）
+  // 天梯「概念龙头」优先用同花顺当日涨停原因标签：一股可多标签，比板块成分更贴近当日题材
+  const thsReasons = await ds.getThsLimitUpReasons(pools.date).catch(() => ({ byCode: {}, count: 0, reason: '同花顺涨停原因暂不可用' }));
   let sectorSet = null, sectorLabel = null;
   if (f.sector && /^[A-Za-z0-9_]+$/.test(String(f.sector))) {
     sectorSet = await ds.getSectorMembers(String(f.sector));
@@ -237,6 +237,14 @@ async function buildDashboard(query) {
   conceptSets.forEach(m => {
     if (!m || !m.set || !m.set.size) return;
     m.set.forEach(c => { (conceptMap[c] = conceptMap[c] || []).push(m.name); });
+  });
+  // 天梯独立概念映射：涨停原因标签优先，新浪概念成分补充；不改动概念主线卡片的分组口径
+  const ladderConceptMap = {};
+  Object.keys(conceptMap).forEach(c => { ladderConceptMap[c] = conceptMap[c].slice(); });
+  Object.entries(thsReasons.byCode || {}).forEach(([c, v]) => {
+    const tags = String(v.reason || '').split(/[+＋、,，]/).map(s => s.trim()).filter(s => s && s.length <= 14).slice(0, 5);
+    if (!tags.length) return;
+    ladderConceptMap[c] = [...new Set([...tags, ...(ladderConceptMap[c] || [])])];
   });
 
   // 4) 市场结构 / 题材 / 复盘
@@ -377,7 +385,7 @@ async function buildDashboard(query) {
   };
 
   // 概率随主看板一起下发（按所选窗口缓存；冷启动不阻塞，后台算完后下次刷新带上）
-  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按新浪概念板块成分股把当日涨停股重新分组（一只票可属多个概念），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats };
+  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按新浪概念板块成分股把当日涨停股重新分组（一只票可属多个概念），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用新浪概念板块成分（14 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
 }
 
 /* ─────────── 涨停回调到支撑位（独立模块，避免拖慢主看板） ─────────── */
@@ -2087,6 +2095,31 @@ const server = http.createServer(async (req, res) => {
       }));
       return sendJson(res, { list, total: list.length, asOf: uni.asOf || null, source: ds.SOURCE_META.sina.label });
     }
+    /* ─────────── 连板天梯 · 概念龙头成分映射（与 dashboard 概念主线同源） ─────────── */
+    // 一座概念板块可覆盖多只涨停股，一股也可归属多个概念；仅在候选概念板块内建立映射，
+    // 未覆盖个股在前端标为「概念未覆盖」，不强行归为概念龙头。
+    async function buildLadderConceptMap() {
+      const boards = await ds.getSectorBoards().catch(() => ({ industry: [], concept: [] }));
+      const cb = (boards.concept || []).filter(b => {
+        const n = String(b.name || '');
+        return !/指数|50|300|500|1000|MSCI|富时|标普|沪股通|深股通|融资融券|机构重仓|基金重仓|预盈|预增|输配电气/.test(n);
+      });
+      const byPct = (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0);
+      const cand = [...new Map([
+        ...[...cb].sort(byPct).slice(0, 10),
+        ...[...cb].sort((a, b) => (Number(b.members) || 0) - (Number(a.members) || 0)).slice(0, 6)
+      ].map(b => [b.node, b])).values()].slice(0, 14);
+      const sets = await limitedMap(cand, 4, async b => {
+        try { return { name: b.name, set: await ds.getSectorMembers(b.node) }; }
+        catch (e) { return null; }
+      });
+      const map = {};
+      sets.forEach(m => {
+        if (!m || !m.set || !m.set.size) return;
+        m.set.forEach(c => { (map[c] = map[c] || []).push(m.name); });
+      });
+      return { map, boardCount: cand.length, names: cand.map(b => b.name) };
+    }
     if (u.pathname === '/api/ladder') {
       const hist = await ds.getPoolFullHistory(15, true).catch(() => ({ dates: [], byDate: {} }));
       const dates = (hist.dates || []).map(x => x.date);
@@ -2100,6 +2133,16 @@ const server = http.createServer(async (req, res) => {
         ? { dates: (hist.dates || []).slice(idx), byDate: hist.byDate, source: hist.source }
         : hist;
       const dayPools = { zt, zb, dt, date: wanted };
+      // 概念口径：历史日优先取当日同花顺涨停原因标签，新浪概念成分补充；两者都失败时保留空映射
+      const conceptMapInfo = await buildLadderConceptMap().catch(() => ({ map: {}, boardCount: 0, names: [] }));
+      const conceptMap = {};
+      Object.entries(conceptMapInfo.map || {}).forEach(([c, names]) => { conceptMap[c] = names.slice(); });
+      const thsReasons = await ds.getThsLimitUpReasons(wanted).catch(() => ({ byCode: {}, count: 0, reason: '同花顺涨停原因暂不可用' }));
+      Object.entries(thsReasons.byCode || {}).forEach(([c, v]) => {
+        const tags = String(v.reason || '').split(/[+＋、,，]/).map(s => s.trim()).filter(s => s && s.length <= 14).slice(0, 5);
+        if (!tags.length) return;
+        conceptMap[c] = [...new Set([...tags, ...(conceptMap[c] || [])])];
+      });
       let seedStat = null, seedMarks = {}, cumMarks = {}, dragonEdges = {};
       try {
         const seed = an.firstBoardSeedBacktest(histUpTo, dayPools, { asOf: wanted });
@@ -2170,6 +2213,8 @@ const server = http.createServer(async (req, res) => {
           return { date: d, count: (row.zt || []).length, dtCount: (row.dt || []).length };
         }),
         zt: markedZt, zbCount: zb.length, dt, firstBoardSeed: seedStat,
+        conceptMap,
+        conceptMapNote: '历史概念标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '），新浪当前概念成分（' + (conceptMapInfo.boardCount || 0) + ' 个候选板块）补充；若该日原因不可用，则仅保留当前成分口径，已如实标注。',
         nextDate, source: ds.SOURCE_META.emPool.label, asOf: new Date().toISOString()
       });
     }
