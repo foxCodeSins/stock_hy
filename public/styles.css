@@ -50,6 +50,10 @@ input:focus,select:focus{border-color:var(--blue2);box-shadow:0 0 0 2px rgba(47,
 .global-strip{padding:11px 14px;margin-bottom:14px}
 .global-head{display:flex;align-items:baseline;gap:10px;margin-bottom:9px;flex-wrap:wrap}
 .global-head b{font-size:12.5px}
+.global-live{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;color:var(--down);background:var(--down-bg);border:1px solid #c6ebd9;border-radius:20px;padding:2px 9px;cursor:help}
+.global-live i{width:6px;height:6px;border-radius:50%;background:var(--down);animation:gPulse 1.6s ease-in-out infinite}
+@keyframes gPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+@media(prefers-reduced-motion:reduce){.global-live i{animation:none}}
 .global-groups{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .ggroup{min-width:0}
 .ggroup-label{font-size:10.5px;color:var(--muted);margin-bottom:5px;font-weight:700}
@@ -166,15 +170,19 @@ tbody tr.clickable{cursor:pointer}
 .review-left{display:flex;flex-direction:column;gap:10px;min-width:0}
 .review-theme-list{display:flex;flex-direction:column;gap:10px}
 .theme-card{border-left:3px solid var(--purple)}
+/* 题材卡片顶部：标题在左，题材整体口径标记在右上角 */
+.theme-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.theme-head h4{margin:0;flex:1 1 160px;min-width:0;flex-wrap:wrap}
 /* 概念主线：与行业题材并列，青蓝边 + 概念角标区分口径 */
 .concept-theme-head{display:flex;align-items:baseline;gap:8px;margin:16px 0 9px;padding-top:12px;border-top:1px dashed var(--line)}
 .concept-theme-head h4{font-size:12.5px;margin:0;color:var(--blue2)}
 .review-theme-concept .theme-card-concept{border-left-color:var(--blue2)}
 .concept-tag{background:var(--blue-bg);color:var(--blue2);border-color:#cfe0f7;font-weight:700}
 .theme-meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
-/* 题材量价数据条：封流比 / 炸板次数 / 次日晋级率 */
-.theme-quant{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 9px}
-.theme-quant>span{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:10.5px;line-height:1.5;border:1px solid var(--line);background:#f7f9fc;color:var(--ink2);cursor:help;font-variant-numeric:tabular-nums}
+/* 题材量价数据条：封流比 / 炸板次数 / 次日晋级率；固定在题材卡片右上角 */
+.theme-quant{display:flex;gap:5px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin:0;flex:0 0 auto}
+.theme-quant>span{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:10.5px;line-height:1.5;border:1px solid var(--line);background:#f7f9fc;color:var(--ink2);cursor:help;font-variant-numeric:tabular-nums;white-space:nowrap}
+.theme-quant .tq-cap{font-size:9.5px;font-weight:700;letter-spacing:.3px;background:#eef2f7;color:var(--muted);padding:2px 5px}
 .theme-quant .tq-seal{border-color:#e6d9f6;background:var(--purple-bg);color:var(--purple);font-weight:700}
 .theme-quant .tq-rate{border-color:#f3cfcf;background:var(--up-bg);color:var(--up)}
 .theme-quant .tq-rate b{font-weight:800;font-size:11.5px}

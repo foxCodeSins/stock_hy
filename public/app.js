@@ -203,6 +203,7 @@
     newsInterval: 30, newsWindow: 72, newsPaused: false, newsFilter: 'all',
     newsKeyword: '', newsMethodOpen: false, newsShowAll: false, newsCollapsed: false,
     newsTimer: null, newsTickTimer: null, newsNextAt: 0, newsCodes: '',
+    globalTimer: null, globalLoading: false, globalAt: 0, globalFreq: 12,
     en: null, enLoading: false, enError: null, enOpts: { days: 8 },
     chart: { open: false, code: null, name: null, period: 'minute', data: null, loading: false, error: null, view: null, geom: null, lockIdx: null, docked: false },
     watch: { list: watchLoad(), quotes: {}, sel: null, at: 0 },
@@ -318,6 +319,7 @@
     }
     refresh(true);
     startTimer();
+    startGlobalTimer();   // 国际指数独立实时刷新，与 A 股交易时段解耦
   }
 
   // 交易时段由后端按北京时间 + 周末判定（meta.state），比浏览器本地时间可靠。
@@ -611,6 +613,7 @@
         '<div class="gpct ' + c + '">' + sign + N(x.pct) + '%</div></div>';
     };
     let html = '<div class="global-head"><b>全球主流行情</b>' +
+      '<span class="global-live" title="独立于 A 股交易时段，每 ' + S.globalFreq + ' 秒自动刷新；美股盘中 / 商品夜盘同样更新"><i></i>实时</span>' +
       '<span class="small muted">' + E(g.source || '腾讯证券') + ' · ' + E(g.asOf ? new Date(g.asOf).toLocaleTimeString('zh-CN', { hour12: false }) : '') + ' 更新</span></div>' +
       '<div class="global-groups">';
     groups.forEach(([key, label]) => {
@@ -621,6 +624,30 @@
     html += '</div><div class="small muted global-note">' + E(g.note || '') + '</div>';
     el.innerHTML = html;
     el.style.display = '';
+  }
+
+  /* 国际指数独立实时刷新：不受 A 股交易时段限制。
+   * 港股/日韩收盘后 tick 不再变化属正常（上游即如此）；美股盘中、国际商品夜盘会持续更新。
+   * 只拉轻量接口并局部重绘行情条，不触发整个 dashboard 重刷。 */
+  async function refreshGlobal(force) {
+    if (S.globalLoading) return;
+    S.globalLoading = true;
+    try {
+      const r = await fetch('/api/global-markets' + (force ? '?force=1' : ''), { cache: 'no-store' });
+      const j = await r.json();
+      if (j && Array.isArray(j.rows) && j.rows.length) {
+        S.globalAt = Date.now();
+        renderGlobal({ globalMarkets: j });
+      }
+    } catch (e) { /* 静默降级：保留上一次渲染的指数，不影响主看板 */ }
+    finally { S.globalLoading = false; }
+  }
+  function startGlobalTimer() {
+    if (S.globalTimer) clearInterval(S.globalTimer);
+    S.globalTimer = setInterval(() => {
+      if (document.hidden) return;           // 页面不可见时暂停，省流量
+      refreshGlobal(true);
+    }, S.globalFreq * 1000);
   }
 
   function renderKPI(m, ov) {
@@ -874,16 +901,17 @@
       const rateTip = t.promo
         ? '历史同题材涨停股次日继续涨停（连板数增加）的回测比例 ' + t.promo.rate + '%（样本 n=' + t.promo.n + '，晋级 ' + t.promo.advanced + '）；仅作题材强度辅助观察，非买入信号'
         : '历史数据不足，暂不统计';
-      return '<div class="theme-quant">' +
+      return '<div class="theme-quant" title="题材整体口径：题材内全部涨停股的聚合统计">' +
+        '<span class="tq-cap" title="题材整体口径：题材内全部涨停股的聚合统计">整体</span>' +
         '<span class="tq-seal" title="' + E(sealTip) + '">' + E(seal) + '</span>' +
         '<span class="tq-brk" title="' + E(brkTip) + '">' + E(brk) + '</span>' +
         '<span class="tq-rate" title="' + E(rateTip) + '">晋级率 <b>' + E(rate) + '</b>' + (t.promo ? '<i>n=' + t.promo.n + '</i>' : '') + '</span>' +
         '</div>';
     };
     const themes = (rv.topThemes || []).map(t =>
-      '<div class="info-card theme-card"><h4>' + E(t.name) + ' <span class="mini-tag">' + t.count + ' 只涨停</span></h4>' +
+      '<div class="info-card theme-card"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
       '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
-      dragonRow(t) + themeQuantRow(t) +
+      dragonRow(t) +
       '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
       '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
       (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（新浪财经板块行情）</p>' : '') +
@@ -894,9 +922,9 @@
     const cts = d.conceptThemes || [];
     const conceptThemesHtml = cts.length
       ? cts.map(t =>
-          '<div class="info-card theme-card theme-card-concept"><h4>' + E(t.name) + ' <span class="mini-tag concept-tag">概念</span><span class="mini-tag">' + t.count + ' 只涨停</span></h4>' +
+          '<div class="info-card theme-card theme-card-concept"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag concept-tag">概念</span><span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
           '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
-          dragonRow(t) + themeQuantRow(t) +
+          dragonRow(t) +
           '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
           '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
           '<p style="margin-top:5px"><b>概念成分：</b>' + E((t.memberNames || []).join('、')) + '（跨行业，按新浪概念板块成分归组）</p>' +

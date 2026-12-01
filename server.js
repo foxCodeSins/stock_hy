@@ -1992,6 +1992,8 @@ const server = http.createServer(async (req, res) => {
   const q = Object.fromEntries(u.searchParams.entries());
   try {
     if (u.pathname === '/api/dashboard') return sendJson(res, await getDashboard(q, q.force === '1'));
+    // 全球指数独立实时通道：不受 A 股交易时段 / dashboard 缓存限制，供前端单独高频刷新
+    if (u.pathname === '/api/global-markets') return sendJson(res, await ds.getGlobalMarkets(q.force === '1'));
     if (u.pathname === '/api/ai/status') return sendJson(res, aiStatus());
     if (u.pathname === '/api/ai/config' && req.method === 'POST') {
       const b = await readJsonBody(req);
