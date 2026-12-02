@@ -189,6 +189,8 @@ async function limitedMap(items, limit, fn) {
   await Promise.all(workers);
   return out;
 }
+/* 方向型信号只允许东财日线资金流参与：新浪降级口径（超大单/全单净额）可能与东财主力方向相反。 */
+const isEmFundHistory = fd => !!fd && fd.em === true && /东方财富/.test(String(fd.source || ''));
 
 async function buildDashboard(query) {
   const t0 = Date.now();
@@ -756,9 +758,9 @@ async function getStockChart(query) {
     fund: {
       day: { rows: fundHistory.rows || [], source: fundHistory.source || null, reason: fundHistory.reason || null, name: fundHistory.name || null },
       week: { rows: fundWeek, source: fundHistory.source || null, reason: fundHistory.reason || null },
-      note: (fundHistory.caliber || '主力净流入=超大单+大单净额（东方财富口径）') +
+      note: (fundHistory.caliber || '主力净流入=超大单+大单净额（东方财富日线资金流口径）') +
         '；周线为真实日线按自然周加总。DDX/DDZ 为第三方专有算法指标，公开接口无法取得真实序列，系统不提供估算值。' +
-        (fundHistory.source === ds.SOURCE_META.sinaFundHist.label ? ' 本次东财资金流接口不可用，已自动降级为新浪口径，数值与东财口径不可直接比较。' : ''),
+        (fundHistory.source === ds.SOURCE_META.sinaFundHist.label ? ' 本次东财资金流接口不可用，已自动降级为新浪口径，数值与东财口径不可直接比较，且不参与 DDX/支撑位等方向型信号。' : ''),
       now: fundNow || {}
     },
     chip: { day: chipDay, week: chipWeek },
@@ -1072,16 +1074,17 @@ async function getSupportReversal(query, force) {
         pool.set(u.code, u); histAdded++;
       });
       const cand = [...pool.values()];
-      // 低并发拉日K + 资金流历史（东财主力净额，失败降级新浪并如实标注）
+      // 低并发拉日K + 东财日线资金流；非东财降级源不参与方向型信号
       const kdata = await limitedMap(cand, 7, async x => ds.getKlineData(x.code, 130).catch(() => null));
       const fdata = await limitedMap(cand, 7, async x => ds.getFundHistory(x.code, 100).catch(() => ({ rows: [], source: null })));
       const inputs = [];
       const fundSources = new Map();
-      let noKline = 0, noFund = 0;
+      let noKline = 0, noFund = 0, nonEmFund = 0;
       cand.forEach((x, i) => {
         const kd = kdata[i], fd = fdata[i];
         if (!kd || !kd.rows || kd.rows.length < 30) { noKline++; return; }
         if (!fd || !fd.rows || fd.rows.length < 8) { noFund++; return; }
+        if (!isEmFundHistory(fd)) { nonEmFund++; return; }
         if (fd.source) fundSources.set(fd.source, (fundSources.get(fd.source) || 0) + 1);
         inputs.push({
           code: x.code, name: x.name, board: ds.boardOf(x.code), industry: x.industry || '',
@@ -1089,12 +1092,9 @@ async function getSupportReversal(query, force) {
           klines: kd.rows, fund: fd.rows
         });
       });
-      // 资金口径：优先东财（超大单+大单），若全为新浪则标注新浪口径
+      // 资金口径：只取东财日线（超大单+大单）。新浪降级口径方向可能与东财相反，已排除，不参与信号/回测。
       const srcList = [...fundSources.entries()].sort((a, b) => b[1] - a[1]);
-      const mainSrc = srcList.length ? srcList[0][0] : null;
-      const caliber = mainSrc && /新浪/.test(mainSrc)
-        ? '主力净额=超大单净额（新浪口径，非东财超大单+大单；东财不可用时的降级源）'
-        : '主力净额=超大单+大单（东方财富口径）';
+      const caliber = '主力净额=超大单+大单（东方财富日线资金流口径；非东财资金源不参与信号）';
       const result = an.supportReversalBacktest(inputs, {
         window: query.window, minDraw: query.minDraw, bandPct: query.bandPct,
         smallYang: query.smallYang, lookback: query.lookback,
@@ -1124,7 +1124,7 @@ async function getSupportReversal(query, force) {
       result.samples = allSamples.slice(0, 120);
       result.sampleTotal = allSamples.length;
       const meta = {
-        scannedCandidates: cand.length, usedCodes: inputs.length, noKline, noFund,
+        scannedCandidates: cand.length, usedCodes: inputs.length, noKline, noFund, nonEmFund,
         scan, elapsedMs: Date.now() - t0,
         fundSources: srcList.map(([source, n]) => ({ source, n })), fundCaliber: caliber,
         filters: { board: boardRaw, boards: globalBoards, srBoard, localBoard, capMin, capMax },
@@ -1137,7 +1137,8 @@ async function getSupportReversal(query, force) {
         filterDesc: filterDesc.join(' · '),
         candidateNote: '候选=非ST A股按成交额降序前 ' + scan + ' 只 + 近10日涨停回踩池并集；成交额过滤 >2000万、股价>2元；当前生效筛选：' +
           filterDesc.join(' · ') + '（命中 ' + eligible.length + ' 只，历史池补入 ' + histAdded + ' 只）。' +
-          '全市场盲扫请求量过大，故聚焦活跃股；筛选作用于候选池，KPI、分档、样本与最新信号股均基于筛选后的真实日K与资金流重算。',
+          '全市场盲扫请求量过大，故聚焦活跃股；筛选作用于候选池，KPI、分档、样本与最新信号股均基于筛选后的真实日K与资金流重算。' +
+          '资金流仅取东方财富日线（超大单+大单），新浪降级数据不参与信号，避免方向错误。',
         asOf: result.asOf, disclaimer: DISCLAIMER
       };
       const value = { ok: true, meta, result, allSamples };
@@ -1245,11 +1246,12 @@ async function getDdxFirstRed(query, force) {
       const fdata = await limitedMap(cand, 16, async x => ds.getFundHistory(x.code, 100).catch(() => ({ rows: [], source: null })));
       const inputs = [];
       const fundSources = new Map();
-      let noKline = 0, noFund = 0;
+      let noKline = 0, noFund = 0, nonEmFund = 0;
       cand.forEach((x, i) => {
         const kd = kdata[i], fd = fdata[i];
         if (!kd || !kd.rows || kd.rows.length < 30) { noKline++; return; }
         if (!fd || !fd.rows || fd.rows.length < 8) { noFund++; return; }
+        if (!isEmFundHistory(fd)) { nonEmFund++; return; }
         if (fd.source) fundSources.set(fd.source, (fundSources.get(fd.source) || 0) + 1);
         inputs.push({
           code: x.code, name: x.name, board: ds.boardOf(x.code), industry: x.industry || '',
@@ -1257,11 +1259,9 @@ async function getDdxFirstRed(query, force) {
           klines: kd.rows, fund: fd.rows
         });
       });
+      // 资金口径：DDX 代理只用东财日线主力净额（超大单+大单）。新浪 netamount/r0_net 方向可能与东财相反，已排除。
       const srcList = [...fundSources.entries()].sort((a, b) => b[1] - a[1]);
-      const mainSrc = srcList.length ? srcList[0][0] : null;
-      const caliber = mainSrc && /新浪/.test(mainSrc)
-        ? 'DDX近似=资金净额/流通市值×10000（新浪 netamount 含大单，方向接近东财；东财 push2his 本机不可达时的降级源）'
-        : 'DDX近似=(超大单f66+大单f72)/流通市值×10000（东方财富口径，对齐 DDX=大单净买入量×10000/流通股本）';
+      const caliber = 'DDX近似=(超大单+大单主力净额)/流通市值×10000（东方财富日线资金流口径，对齐 DDX=大单净买入量×10000/流通股本；非东财资金源不参与信号）';
       const result = an.ddxFirstRedBacktest(inputs, {
         window: query.window, ddxMin: query.ddxMin, bodyMax: query.bodyMax, turnMin: query.turnMin,
         smooth: query.smooth,
@@ -1286,7 +1286,7 @@ async function getDdxFirstRed(query, force) {
       result.samples = allSamples.slice(0, 120);
       result.sampleTotal = allSamples.length;
       const meta = {
-        scannedCandidates: cand.length, usedCodes: inputs.length, noKline, noFund, scan,
+        scannedCandidates: cand.length, usedCodes: inputs.length, noKline, noFund, nonEmFund, scan,
         elapsedMs: Date.now() - t0,
         fundSources: srcList.map(([source, n]) => ({ source, n })), fundCaliber: caliber,
         filters: { board: boardRaw, boards: globalBoards, ddxBoard, localBoard, capMin, capMax },
@@ -1296,7 +1296,7 @@ async function getDdxFirstRed(query, force) {
         popularityNote: '股吧人气=东方财富股吧实时人气榜（数字越小越热）。人气前500为东财分组条件之一，但无历史序列，仅对最新信号标注并可选过滤，不参与历史回测。' +
           (popCount > 0 ? '' : ' 当前人气接口不可用，页面按 DDX代理强度排序。'),
         filterDesc: filterDesc.join(' · '),
-        candidateNote: '候选=全市场非ST活跃股（' + eligible.length + '只）按当日换手率≥' + turnFloor.toFixed(1) + '%快筛，取前 ' + scan + ' 只拉历史。覆盖全市场而非仅成交额头部，避免漏掉中低成交额达标股。须有效流通市值（DDX近似与换手率依赖）；成交额>2000万、股价>2元。当前筛选：' + filterDesc.join(' · ') + '。',
+        candidateNote: '候选=全市场非ST活跃股（' + eligible.length + '只）按当日换手率≥' + turnFloor.toFixed(1) + '%快筛，取前 ' + scan + ' 只拉历史。覆盖全市场而非仅成交额头部，避免漏掉中低成交额达标股。须有效流通市值（DDX近似与换手率依赖）；成交额>2000万、股价>2元。资金流仅取东方财富日线（超大单+大单），新浪降级数据不参与信号，避免方向错误。当前筛选：' + filterDesc.join(' · ') + '。',
         asOf: result.asOf, disclaimer: DISCLAIMER
       };
       const value = { ok: true, meta, result, allSamples };

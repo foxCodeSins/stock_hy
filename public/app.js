@@ -3891,7 +3891,7 @@
       '<label>换手≥ <select class="sel" id="ddxTurnMin"><option value="3">3%</option><option value="5" selected>5%</option><option value="8">8%</option><option value="10">10%</option></select></label>' +
       '<label>板块 <select class="sel" id="ddxBoard"><option value="全部">全部</option><option value="主板">主板</option><option value="创业板">创业板</option><option value="科创板">科创板</option></select></label>' +
       '<button class="btn btn-primary" id="ddxRefresh">重新回测</button>' +
-      '<span class="small muted">复刻东财 ddx1120：全市场换手快筛 → 当日DDX≥阈值 + 前一日<0 + 实体&lt;上限 + 换手≥下限 + 未炸板；首次约 60~120 秒</span></div>' +
+      '<span class="small muted">复刻东财 ddx1120：全市场换手快筛 → 东财日线资金流 → 当日DDX≥阈值 + 前一日<0 + 实体&lt;上限 + 换手≥下限 + 未炸板；首次约 60~120 秒</span></div>' +
       '<div class="small" style="margin-top:8px"><b>已生效筛选</b>：' + E(ddxAppliedFilters(m)) + '</div>' +
       '<div class="small muted" style="margin-top:5px">' + E(m.candidateNote || '') + '</div></div>';
     // 回填 select 当前值
@@ -3924,7 +3924,7 @@
         '<span class="tag blue">DDX ' + E(x.ddx) + '‱</span><span class="tag">实体 ' + E(x.body) + '%</span><span class="tag">换手 ' + E(x.turnover) + '%</span>' +
         (x.popTop500 ? '<span class="tag blue">人气 #' + E(x.popRank) + '</span>' : (x.popRank ? '<span class="tag">人气 #' + E(x.popRank) + '</span>' : '')) +
         '<span class="sr-spacer"></span><span class="sr-prob">次日涨停率 <b>' + (x.prob === null ? '—' : E(x.prob) + '%') + '</b></span></div>' +
-        '<div class="pb-item-meta"><span>收盘 ' + E(x.close) + '</span><span>当日 ' + E(x.pct) + '%</span><span>主力净额 ' + E(x.mainYi) + '亿</span><span>流通市值 ' + E(x.floatCap) + '亿</span><span>预期开→收 ' + E(x.expOC) + '%</span></div>' +
+        '<div class="pb-item-meta"><span>收盘 ' + E(x.close) + '</span><span>当日 ' + E(x.pct) + '%</span><span>主力净额 <b class="' + (Number(x.main) >= 0 ? 'up' : 'down') + '">' + E(x.mainYi) + '亿</b></span><span>流通市值 ' + E(x.floatCap) + '亿</span><span>预期开→收 ' + E(x.expOC) + '%</span></div>' +
         '<div class="small muted" style="margin-top:5px">' + E((x.basis || []).join(' · ')) + '</div></div>').join('') : '<div class="empty">当前人气门槛下无信号，切「不限」查看全部</div>') + '</div></div>';
 
     const sampleCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最近信号样本（含次日结果）</h4><span class="small muted" id="ddxSampleCount">载入中…</span></div>' +
@@ -5350,7 +5350,7 @@
       } else {
         $('smFoot').innerHTML = '<div class="note-box">分时数据来自腾讯证券公开接口（每分钟价格 / 成交量 / 成交额）；均价线＝累计成交额 ÷ 累计成交量，与行情软件口径一致。' +
           '<br><b>封单：</b>' + (seal ? '东方财富' + (seal.kind === 'dt' ? '跌停' : seal.kind === 'zb' ? '炸板' : '涨停') + '池 ' + E(String(seal.date || '')) + ' 快照（封单额 / 占流通市值 / ' + (seal.kind === 'dt' ? '首封跌停 / 撬板次数 / 连续跌停天数' : '首封 / 炸板次数') + '），随分时同步刷新；是池内快照，不是逐笔或分钟连续封单曲线。' : '该股当日未进入涨停 / 炸板 / 跌停池，故无封单快照。') +
-          '<br><b>当日资金：</b>' + E(fn.caliber || '主力净额=超大单+大单（东方财富口径）') + '，与下方日K资金柱同口径。' +
+          '<br><b>当日资金：</b>' + E(fn.caliber || '主力净额=超大单+大单（东方财富日线资金流口径）') + '，与下方日K资金柱同口径。' +
           (trading
             ? '<b>当前为交易时段，每 12 秒自动重拉分时</b>；盘后自动停止。'
             : '<b>当前为非交易时段，展示最近一个交易日的完整分时，不再变动</b>；开盘后自动恢复刷新。') +
