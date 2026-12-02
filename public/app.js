@@ -5320,6 +5320,27 @@
       });
   }
 
+  /* 图表底部口径 / 方法 / 免责提示：默认折叠，状态随图表会话保持（切周期、分时自动刷新都不丢） */
+  function smSetFoot(html) {
+    const box = $('smFoot'); if (!box) return;
+    const open = !!(S.chart && S.chart.noteOpen);
+    box.innerHTML =
+      '<button type="button" class="sm-foot-toggle' + (open ? ' is-open' : '') + '" id="smFootToggle" aria-expanded="' + (open ? 'true' : 'false') + '" title="' + (open ? '收起说明' : '展开口径说明、数据来源与免责声明') + '">' +
+      '<span>口径说明 · 数据来源 · 免责声明</span><i>' + (open ? '收起 ▴' : '展开 ▾') + '</i></button>' +
+      '<div class="sm-foot-body"' + (open ? '' : ' style="display:none"') + '>' + html + '</div>';
+    const t = $('smFootToggle');
+    if (t) t.onclick = () => {
+      S.chart.noteOpen = !S.chart.noteOpen;
+      const o = S.chart.noteOpen;
+      t.classList.toggle('is-open', o);
+      t.setAttribute('aria-expanded', o ? 'true' : 'false');
+      t.title = o ? '收起说明' : '展开口径说明、数据来源与免责声明';
+      t.querySelector('i').textContent = o ? '收起 ▴' : '展开 ▾';
+      const body = box.querySelector('.sm-foot-body');
+      if (body) body.style.display = o ? '' : 'none';
+    };
+  }
+
   function renderStockChart() {
     const j = S.chart.data; if (!j) return;
     const profileCode = S.chart.code;
@@ -5366,13 +5387,13 @@
         const availTip = avail.length
           ? '当前可回溯 <b>' + avail.length + ' 个交易日</b>（' + E(String(avail[0]).replace(/(\d{4})(\d{2})(\d{2})/, '$2-$3')) + ' ~ ' + E(String(avail[avail.length - 1]).replace(/(\d{4})(\d{2})(\d{2})/, '$2-$3')) + '）。'
           : '';
-        $('smFoot').innerHTML = '<div class="note-box"><b>历史分时口径：</b>数据来自<b>' + srcName + '</b>，精度 <b>' + iv + '</b>。' +
+        smSetFoot('<div class="note-box"><b>历史分时口径：</b>数据来自<b>' + srcName + '</b>，精度 <b>' + iv + '</b>。' +
           '最近 5 个交易日为腾讯 1 分钟线；更早日期回退东方财富 5 分钟线（约 1 个月），' + availTip + '更早数据公开接口无法取得，系统不伪造。' +
           '展示的是 <b>' + E(String(md.date || S.chart.histDate)) + '</b> 当日完整分时走势；均价线＝累计成交额 ÷ 累计成交量。' +
           '<br><b>不适用历史日的数据：</b>封单快照与当日资金均为实时接口数据，无法回溯到该日，已隐藏；历史模式下不画竞价虚线、改用该日首分钟价为基准。' +
-          '<br>' + (md.granularity === 5 ? '5 分钟线每根为该 5 分钟收盘价与区间成交量，走势与 1 分钟一致，但不及后者细腻。' : '分钟级数据，不是逐笔成交，不构成投资建议。') + '</div>';
+          '<br>' + (md.granularity === 5 ? '5 分钟线每根为该 5 分钟收盘价与区间成交量，走势与 1 分钟一致，但不及后者细腻。' : '分钟级数据，不是逐笔成交，不构成投资建议。') + '</div>');
       } else {
-        $('smFoot').innerHTML = '<div class="note-box">分时数据来自腾讯证券公开接口（每分钟价格 / 成交量 / 成交额）；均价线＝累计成交额 ÷ 累计成交量，与行情软件口径一致。' +
+        smSetFoot('<div class="note-box">分时数据来自腾讯证券公开接口（每分钟价格 / 成交量 / 成交额）；均价线＝累计成交额 ÷ 累计成交量，与行情软件口径一致。' +
           '<br><b>封单：</b>' + (seal ? '东方财富' + (seal.kind === 'dt' ? '跌停' : seal.kind === 'zb' ? '炸板' : '涨停') + '池 ' + E(String(seal.date || '')) + ' 快照（封单额 / 占流通市值 / ' + (seal.kind === 'dt' ? '首封跌停 / 撬板次数 / 连续跌停天数' : '首封 / 炸板次数') + '），随分时同步刷新；是池内快照，不是逐笔或分钟连续封单曲线。' : '该股当日未进入涨停 / 炸板 / 跌停池，故无封单快照。') +
           '<br><b>当日资金：</b>' + E(fn.caliber || '主力净额=超大单+大单（东方财富日线资金流口径）') + '，与下方日K资金柱同口径。' +
           (trading
@@ -5384,7 +5405,7 @@
           '；竞价期间的委托撤单过程不展示。' +
           '<br><b>看图口径：</b>价格线以昨收价（灰色虚线）为界，<b style="color:var(--up)">水上红色</b>、<b style="color:var(--down)">水下绿色</b>；横轴为固定交易时段，盘中曲线只画到当前时刻、右侧留白。' +
           '<b>真 DDX / DDZ 为基于 Level-2 逐单数据的第三方专有指标，公开接口无法取得逐笔序列，此处只画真实的特大单/大单资金快照，非东财终端真值</b>；「DDX首红精选」模块另按官方公式用东财同源日线资金流给出与终端同量纲（百分数小数）的 DDX/DDX1/DDX2/DDX3 近似值，量纲与方向一致但不保证逐位相同。' +
-          '<b>分钟级数据，不是逐笔成交，不构成投资建议。</b></div>';
+          '<b>分钟级数据，不是逐笔成交，不构成投资建议。</b></div>');
       }
       const bt = $('smBackToday');
       if (bt) bt.onclick = () => { S.chart.histDate = null; S.chart.histMinute = null; syncMinuteTimer(); renderStockChart(); };
@@ -5406,10 +5427,10 @@
         ? '<div class="sm-minute-chart">' + smFiveDaySvg(md, q) + '</div>'
         : '<div class="empty">' + E(md.reason || '五日分时数据暂不可用') + '</div>';
       $('smBody').innerHTML = '<div class="sm-minute-layout has-side">' + smProfileSideHtml() + chartHtml + sidePanel + '</div>';
-      $('smFoot').innerHTML = '<div class="note-box"><b>五日分时口径：</b>连续展示最近 <b>' + days.length + '</b> 个交易日的 1 分钟分时（腾讯证券），' +
+      smSetFoot('<div class="note-box"><b>五日分时口径：</b>连续展示最近 <b>' + days.length + '</b> 个交易日的 1 分钟分时（腾讯证券），' +
         '每天以<b>各自昨收</b>（取日K前一交易日收盘）为基准换算涨跌幅，故横轴 5 天纵向可比、段间不连线；红色为昨收之上、绿色为昨收之下，成交量按各日独立刻度。' +
         (approxCnt ? '<b class="warn">' + approxCnt + ' 天昨收取日K失败，已用当日首分钟价兜底</b>，该日涨跌幅基准可能有偏差。' : '') +
-        '<br><b>右侧快照 / 封单：</b>现价与封单为<b>最新交易日</b>的实时数据，不适用于历史各日；五日图仅用于对比多日日内形态，不构成投资建议。</div>';
+        '<br><b>右侧快照 / 封单：</b>现价与封单为<b>最新交易日</b>的实时数据，不适用于历史各日；五日图仅用于对比多日日内形态，不构成投资建议。</div>');
       return;
     }
     const series = j[per] || {};
@@ -5485,10 +5506,10 @@
     smUpdateViewInfo();
     // 底部方法论与免责
     const m = j.method || {};
-    $('smFoot').innerHTML =
+    smSetFoot(
       '<div class="note-box">' + E(m.day || '') + ' ' + E(m.week || '') + ' ' + E(m.chip || '') +
       '<br><b>资金流：</b>' + E((j.fund && j.fund.note) || '主力净流入=超大单+大单净额（东方财富口径）。') + '</div>' +
-      '<div class="small muted" style="margin-top:6px">' + E((j.meta || {}).disclaimer || '') + '</div>';
+      '<div class="small muted" style="margin-top:6px">' + E((j.meta || {}).disclaimer || '') + '</div>');
     if (chip) bindChipHover();
     if (bars.length >= 6) bindKlineInteractions();
     // 配色面板：取色器即时改色、恢复默认、收起

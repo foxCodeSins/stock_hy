@@ -1011,8 +1011,13 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .sm-stat .k{font-size:9px;color:var(--muted);white-space:nowrap}
 .sm-stat .v{font-size:11px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sm-stat .v small{font-size:8.5px;font-weight:500}
-.sm-foot{padding:11px 18px;border-top:1px solid var(--line);background:#fafbfd}
+.sm-foot{padding:8px 18px;border-top:1px solid var(--line);background:#fafbfd}
+.sm-foot-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:3px 0;border:0;background:none;color:var(--muted);font-size:10.5px;line-height:1.5;cursor:pointer;text-align:left}
+.sm-foot-toggle:hover{color:var(--ink2)}
+.sm-foot-toggle i{font-style:normal;font-weight:700;color:var(--blue2);white-space:nowrap}
+.sm-foot-toggle.is-open{padding-bottom:7px;margin-bottom:1px;border-bottom:1px dashed var(--line2)}
 .sm-foot .note-box{margin-bottom:0}
+.sm-foot-body{padding-bottom:3px}
 @media(max-width:820px){
   .sm-hd-layout{grid-template-columns:1fr}
   .sm-chip-block{max-width:100%}
