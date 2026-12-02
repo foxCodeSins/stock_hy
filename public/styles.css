@@ -375,7 +375,8 @@ ul.tight li{margin-bottom:2px}
 .sm-profile-tags{display:flex;flex-wrap:wrap;gap:4px}
 .sm-profile-tag{display:inline-block;padding:2px 6px;border-radius:4px;background:#f4f8ff;border:1px solid #d9e6fb;color:#2f6fd0;font-size:10.5px;line-height:1.4}
 .sm-profile-group:nth-of-type(4) .sm-profile-tag{background:#f2fbf7;border-color:#c7e9d8;color:#0f7b52}
-.sm-profile-empty{font-size:10.5px;color:var(--muted);background:#f8fafc;border:1px dashed var(--line2);border-radius:5px;padding:4px 6px}
+/* 空态也要清晰可见：题材栏「当日未涨停，无题材标签」等提示不能弱到像空白 */
+.sm-profile-empty{font-size:11px;color:var(--ink2);font-weight:600;background:#eef2f7;border:1px solid #cbd5e1;border-radius:5px;padding:5px 7px;line-height:1.45}
 .sm-profile-group.is-reason{margin-bottom:7px;padding-top:7px;border-top:1px dashed var(--line2)}
 .sm-profile-reason{font-size:11.5px;color:var(--up);font-weight:650;line-height:1.6;word-break:break-all}
 .sm-profile-reason.is-none{color:var(--muted);font-weight:400;font-size:10.5px}
