@@ -388,6 +388,110 @@ async function buildDashboard(query) {
   return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按新浪概念板块成分股把当日涨停股重新分组（一只票可属多个概念），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用新浪概念板块成分（14 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
 }
 
+/* ─────────── 主线题材 · 历史回放（按交易日重算卡片） ─────────── */
+const themeHistCache = createCache(600000);
+
+/** 历史概念口径：当日同花顺涨停原因优先，新浪当前概念成分补充（与天梯概念龙头同源） */
+async function buildThemeConceptMap(date) {
+  const [boards, ths] = await Promise.all([
+    ds.getSectorBoards().catch(() => ({ industry: [], concept: [] })),
+    ds.getThsLimitUpReasons(date).catch(() => ({ byCode: {}, count: 0, reason: '同花顺涨停原因暂不可用' }))
+  ]);
+  const cb = (boards.concept || []).filter(b => {
+    const n = String(b.name || '');
+    return !/指数|50|300|500|1000|MSCI|富时|标普|沪股通|深股通|融资融券|机构重仓|基金重仓|预盈|预增|输配电气/.test(n);
+  });
+  const byPct = (a, b) => (Number(b.pct) || 0) - (Number(a.pct) || 0);
+  const cand = [...new Map([
+    ...[...cb].sort(byPct).slice(0, 10),
+    ...[...cb].sort((a, b) => (Number(b.members) || 0) - (Number(a.members) || 0)).slice(0, 6)
+  ].map(b => [b.node, b])).values()].slice(0, 14);
+  const sets = await limitedMap(cand, 4, async b => {
+    try { return { name: b.name, set: await ds.getSectorMembers(b.node) }; }
+    catch (e) { return null; }
+  });
+  const map = {};
+  sets.forEach(m => {
+    if (!m || !m.set || !m.set.size) return;
+    m.set.forEach(c => { (map[c] = map[c] || []).push(m.name); });
+  });
+  let thsTags = 0;
+  Object.entries(ths.byCode || {}).forEach(([c, v]) => {
+    const tags = String(v.reason || '').split(/[+＋、,，]/).map(s => s.trim()).filter(s => s && s.length <= 14).slice(0, 5);
+    if (!tags.length) return;
+    map[c] = [...new Set([...tags, ...(map[c] || [])])];
+    thsTags++;
+  });
+  return {
+    map, boardCount: cand.length, names: cand.map(b => b.name),
+    thsCount: ths.count || thsTags, thsSource: ths.source || null, thsReason: ths.reason || null
+  };
+}
+
+/**
+ * 不传 date：只返回最近可回看交易日（轻量，供前端初始化下拉）。
+ * 传 date：按该日涨停/炸板/跌停池重算行业主线 Top4 与概念主线；
+ * 晋级率回测只使用截至该日的历史窗口，板块涨跌幅不参与判定，避免未来函数。
+ */
+async function buildThemeHistory(query) {
+  const hist = await ds.getPoolFullHistory(15, true).catch(() => ({ dates: [], byDate: {} }));
+  const dates = (hist.dates || []).map(x => ({
+    date: String(x.date), count: Number(x.zt) || 0, dtCount: Number(x.dt) || 0
+  }));
+  if (!dates.length) return {
+    date: null, dates, topThemes: [], conceptThemes: [],
+    error: '东方财富历史涨停池未返回可用交易日，无法回看主线题材；系统不填充推测数据。'
+  };
+  const wanted = /^\d{8}$/.test(String(query.date || '')) ? String(query.date) : null;
+  if (!wanted) return {
+    date: null, dates, topThemes: [], conceptThemes: [],
+    source: ds.SOURCE_META.emPool.label,
+    note: '不传 date 时只返回可回看交易日列表；选择日期后才重算历史主线题材。'
+  };
+  if (!dates.some(x => x.date === wanted)) return { error: '所选日期不在最近可回看交易日范围内', dates };
+
+  return cachedCall(themeHistCache, wanted, query.force === '1', async () => {
+    const day = hist.byDate[wanted] || {};
+    const pools = { zt: day.zt || [], zb: day.zb || [], dt: day.dt || [], qs: [], date: wanted };
+    const [longHistory, conceptInfo] = await Promise.all([
+      ds.getLongPoolHistory(60).catch(() => ({ dates: [], byDate: {} })),
+      buildThemeConceptMap(wanted).catch(() => ({ map: {}, boardCount: 0, names: [], thsCount: 0, thsSource: null, thsReason: '概念标签暂不可用' }))
+    ]);
+    const lDates = (longHistory.dates || []).map(x => String(x.date || x));
+    const lIdx = lDates.indexOf(wanted);
+    const upToDates = lIdx >= 0
+      ? (longHistory.dates || []).slice(lIdx)
+      : (hist.dates || []).slice(Math.max(0, dates.findIndex(x => x.date === wanted)));
+    const histUpTo = {
+      dates: upToDates,
+      byDate: lIdx >= 0 ? (longHistory.byDate || {}) : (hist.byDate || {}),
+      source: lIdx >= 0 ? (longHistory.source || null) : (hist.source || null)
+    };
+    const industryPromo = histUpTo.dates.length > 1 ? an.themePromotionStats(histUpTo) : null;
+    const conceptGroupOf = x => {
+      const rs = String(x.reason || '').split(/[+＋、,，]/).map(s => s.trim()).filter(s => s && s.length <= 14).slice(0, 5);
+      return rs.length ? rs : (conceptInfo.map[String(x.code)] || []);
+    };
+    const conceptPromo = Object.keys(conceptInfo.map).length && histUpTo.dates.length > 1
+      ? an.themePromotionStats(histUpTo, conceptGroupOf)
+      : null;
+    // 历史模式不引用当前板块涨跌幅：避免用未来行情修改当时的题材生命周期判定。
+    const emptyBoards = { industry: [], concept: [] };
+    const allThemes = an.buildThemes(pools, emptyBoards, industryPromo);
+    const conceptThemes = an.buildConceptThemes(pools, emptyBoards, conceptInfo.map, conceptPromo);
+    return {
+      date: wanted, dates,
+      topThemes: allThemes.slice(0, 4), themeCount: allThemes.length,
+      conceptThemes,
+      themePromo: { industry: industryPromo, concept: conceptPromo },
+      conceptNote: '历史概念标签优先取同花顺当日涨停原因（' + (conceptInfo.thsCount || 0) + ' 只，' + (conceptInfo.thsSource || '暂不可用') + '），新浪当前概念成分（' + (conceptInfo.boardCount || 0) + ' 个候选板块）补充；概念成分为当前口径，历史归属可能与当日不一致，已如实标注。',
+      note: '按所选交易日的东财历史涨停 / 炸板 / 跌停池，复用与实时主线题材完全相同的量价规则重放；题材晋级率只使用该日及之前的历史池，不引用当前板块涨跌幅，避免未来函数。页面其他复盘区块仍为实时数据。',
+      source: ds.SOURCE_META.emPool.label,
+      asOf: new Date().toISOString()
+    };
+  });
+}
+
 /* ─────────── 涨停回调到支撑位（独立模块，避免拖慢主看板） ─────────── */
 const pullCache = createCache(180000);
 
@@ -2000,6 +2104,10 @@ const server = http.createServer(async (req, res) => {
   const q = Object.fromEntries(u.searchParams.entries());
   try {
     if (u.pathname === '/api/dashboard') return sendJson(res, await getDashboard(q, q.force === '1'));
+    if (u.pathname === '/api/theme-history') {
+      const j = await buildThemeHistory(q);
+      return sendJson(res, j, j.error ? 400 : 200);
+    }
     // 全球指数独立实时通道：不受 A 股交易时段 / dashboard 缓存限制，供前端单独高频刷新
     if (u.pathname === '/api/global-markets') return sendJson(res, await ds.getGlobalMarkets(q.force === '1'));
     if (u.pathname === '/api/ai/status') return sendJson(res, aiStatus());

@@ -208,6 +208,7 @@
     ladderDate: null, ladderData: null, ladderDates: [], ladderLoading: false,     ladderKind: 'zt',
     ladderMarks: ladderMarksLoad(),
     ladderRoleScope: ladderScopeLoad(),
+    themeHist: { date: '', dates: [], data: null, loading: false, error: null, req: 0 },
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
     newsInterval: 30, newsWindow: 72, newsPaused: false, newsFilter: 'all',
@@ -288,9 +289,17 @@
       if (e.target.closest('#smClose') || e.target.id === 'stockModal') closeStockChart();
     });
     document.addEventListener('keydown', e => {
-      if (e.key !== 'Escape') return;
-      if ($('moduleCfgMask').style.display !== 'none') closeModuleCfg();
-      else if (S.chart.open) closeStockChart();
+      if (e.key === 'Escape') {
+        if ($('moduleCfgMask').style.display !== 'none') closeModuleCfg();
+        else if (S.chart.open) closeStockChart();
+        return;
+      }
+      // 复盘页主线题材历史回放：← / [ 切前一天（更早交易日），→ / ] 切后一天（更新交易日 / 实时）
+      if (S.tab !== 'review' || S.chart.open || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const t = e.target, tag = String((t && t.tagName) || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+      if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); themeDateStep(1); }
+      else if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); themeDateStep(-1); }
     });
     if ($('smClose')) $('smClose').onclick = closeStockChart;
     if ($('smStar')) $('smStar').onclick = () => {
@@ -311,6 +320,7 @@
     });
     loadBoards();
     initLadderDates();
+    initThemeDates();
     applyModuleCfg();
     const qs = new URLSearchParams(location.search);
     const initTab = qs.get('tab');
@@ -980,33 +990,57 @@
         '<span class="tq-rate" title="' + E(rateTip) + '">晋级率 <b>' + E(rate) + '</b>' + (t.promo ? '<i>n=' + t.promo.n + '</i>' : '') + '</span>' +
         '</div>';
     };
-    const themes = (rv.topThemes || []).map(t =>
-      '<div class="info-card theme-card"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
-      '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
-      dragonRow(t) +
-      '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
-      '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
-      (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（新浪财经板块行情）</p>' : '') +
-      '</div>'
-    ).join('');
-
-    /* 概念主线：按新浪概念板块成分股重新分组，与上方行业分组并列对比（同一套生命周期规则） */
-    const cts = d.conceptThemes || [];
-    const conceptThemesHtml = cts.length
-      ? cts.map(t =>
-          '<div class="info-card theme-card theme-card-concept"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag concept-tag">概念</span><span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
+    const th = S.themeHist;
+    const themeIsHistory = !!(th.date && th.data && th.data.date === th.date);
+    const themePending = !!th.date && (th.loading || !!th.error);
+    const themeStatusHtml = th.loading
+      ? '<div class="empty">正在载入 ' + E(themeDateLabel(th.date)) + ' 的历史主线题材…</div>'
+      : th.error
+        ? '<div class="empty">历史主线题材加载失败：' + E(th.error) + '</div>'
+        : '';
+    const themeRows = themeIsHistory ? (th.data.topThemes || []) : (rv.topThemes || []);
+    const themes = themePending
+      ? themeStatusHtml
+      : (themeRows.map(t =>
+          '<div class="info-card theme-card"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
           '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
           dragonRow(t) +
           '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
           '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
-          '<p style="margin-top:5px"><b>概念成分：</b>' + E((t.memberNames || []).join('、')) + '（跨行业，按新浪概念板块成分归组）</p>' +
-          (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%（新浪财经板块行情）</p>' : '') +
+          (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（新浪财经板块行情）</p>' : '') +
           '</div>'
-        ).join('')
-      : '<div class="empty">当日涨幅居前的概念板块中，未出现 ≥2 只成分股同时涨停（概念主线证据不足）</div>';
+        ).join('') || '<div class="empty">' + (themeIsHistory ? '该交易日无涨停题材分组数据' : '当前无涨停题材分组数据') + '</div>');
+
+    /* 概念主线：实时按新浪概念成分；历史按当日涨停原因 + 当前概念成分，与上方行业分组并列对比 */
+    const cts = themeIsHistory ? (th.data.conceptThemes || []) : (d.conceptThemes || []);
+    const conceptBasis = themeIsHistory ? '按当日涨停原因标签 + 当前概念成分归组' : '按新浪概念板块成分归组';
+    const conceptThemesHtml = themePending
+      ? themeStatusHtml
+      : (cts.length
+        ? cts.map(t =>
+            '<div class="info-card theme-card theme-card-concept"><div class="theme-head"><h4>' + E(t.name) + ' <span class="mini-tag concept-tag">概念</span><span class="mini-tag">' + t.count + ' 只涨停</span></h4>' + themeQuantRow(t) + '</div>' +
+            '<div class="theme-meta">' + tag('最高 ' + t.maxBoard + ' 板', 'red') + tag(t.stage, 'purple') + tag('预期：' + t.outlook, t.outlookScore >= 3 ? 'red' : 'warn') + (t.gap ? tag('梯队断层', 'warn') : '') + '</div>' +
+            dragonRow(t) +
+            '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
+            '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
+            '<p style="margin-top:5px"><b>概念成分：</b>' + E((t.memberNames || []).join('、')) + '（跨行业，' + E(conceptBasis) + '）</p>' +
+            (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%（新浪财经板块行情）</p>' : '') +
+            '</div>'
+          ).join('')
+        : '<div class="empty">' + (themeIsHistory ? '该交易日概念主线证据不足（无 ≥2 只成分股同时涨停）' : '当日涨幅居前的概念板块中，未出现 ≥2 只成分股同时涨停（概念主线证据不足）') + '</div>');
+    const conceptHeadNote = themeIsHistory
+      ? E(th.data.conceptNote || '历史概念口径')
+      : '按新浪概念板块成分归组，跨行业，与上方行业口径并列对比';
     const conceptSectionHtml =
-      '<div class="concept-theme-head"><h4>概念主线 <span class="small muted" style="font-weight:400">· 按新浪概念板块成分归组，跨行业，与上方行业口径并列对比</span></h4></div>' +
+      '<div class="concept-theme-head"><h4>概念主线 <span class="small muted" style="font-weight:400">· ' + conceptHeadNote + '</span></h4></div>' +
       '<div class="review-theme-list review-theme-concept">' + conceptThemesHtml + '</div>';
+    const themeSourceText = themeIsHistory
+      ? '历史回放 ' + themeDateLabel(th.date) + '｜' + (th.data.source || '东方财富历史涨停池') + '；概念标签＝当日涨停原因 + 当前概念成分；晋级率截至该日'
+      : '行业口径＝东财涨停池行业归属；概念口径＝新浪概念板块成分，交易日 ' + (m.poolDate || '—');
+    const themeHistoryNote = themeIsHistory
+      ? '<div class="note-box theme-history-note"><b>历史回放：</b>' + E(themeDateLabel(th.date)) + '。' + E(th.data.note || '') +
+        '<br>按 <b>← / →</b>（或 <b>[ / ]</b>）切换相邻交易日；最新历史日的「后一天」回到实时。<b>仅本节的行业 / 概念主线卡片为历史回放，页面其他复盘区块仍为实时数据。</b></div>'
+      : '';
 
     const focus = (rv.focus || []).map((f, i) => '<div class="info-card"><h4>' + tag('焦点 ' + (i + 1), 'blue') + ' ' + E(f.title) + '</h4><p>' + E(f.text) + '</p></div>').join('');
 
@@ -1093,8 +1127,9 @@
       '<div class="sec"><div class="sec-head"><h3>一、盘面结构与状态诊断</h3>' + src('新浪财经全市场快照 / 腾讯证券指数 / 东方财富涨停池，时点 ' + TICK(m)) + '</div>' +
       '<div class="grid2"><div class="review-left">' +
       '<div class="card pad"><div class="fact-list">' + facts + '</div></div>' +
-      '<div class="sub-sec-head" style="margin-top:2px;padding-top:0;border-top:none"><h4>主线题材与生命周期</h4>' + src('行业口径＝东财涨停池行业归属；概念口径＝新浪概念板块成分，交易日 ' + (m.poolDate || '—')) + '</div>' +
-      '<div class="review-theme-list">' + (themes || '<div class="empty">当前无涨停题材分组数据</div>') + '</div>' +
+      '<div class="sub-sec-head theme-sec-head" style="margin-top:2px;padding-top:0;border-top:none"><h4>主线题材与生命周期</h4>' + themeDateCtrlHtml(m) + src(themeSourceText) + '</div>' +
+      themeHistoryNote +
+      '<div class="review-theme-list">' + themes + '</div>' +
       conceptSectionHtml +
       '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按新浪成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。<br>龙一/龙二/龙三后的<b>封 / 炸 / 晋</b>＝该股当日封流比、炸板次数、<b>晋级率与连板天梯个股角标完全同源</b>（按反包累计板分档 / 首板种子分档 / 历史优势组合的优先级取该股已在天梯展示的那一档，样本量见悬停；未标记该股则显示 —），与题材汇总口径不同，均不预测次日表现。</div>' +
       '</div>' +
@@ -1166,6 +1201,11 @@
     safeChart('chartLadder', ladderOpt, ladderItems);
     const lsel = $('ladderDate');
     if (lsel) lsel.onchange = e => loadLadderDate(e.target.value);
+    const tsel = $('themeDate');
+    if (tsel) tsel.onchange = e => loadThemeDate(e.target.value);
+    const tprev = $('themePrevDay'), tnext = $('themeNextDay');
+    if (tprev) tprev.onclick = () => themeDateStep(1);
+    if (tnext) tnext.onclick = () => themeDateStep(-1);
     const seedChk = $('showSeedMarks'), edgeChk = $('showEdgeMarks'), severeChk = $('showSevereMarks');
     if (seedChk) seedChk.onchange = e => {
       S.ladderMarks.seed = e.target.checked;
@@ -1224,6 +1264,88 @@
       const j = await r.json();
       if (!j.error && j.dates) S.ladderDates = j.dates;
     } catch (e) { /* 日期列表非关键，失败则下拉只有当日 */ }
+  }
+
+  /* ─────────────── 主线题材 · 历史回放 ─────────────── */
+  const themeDateLabel = d => String(d || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3');
+  const themeDateChain = () => [''].concat((S.themeHist.dates || []).map(x => String(x.date || x)));
+  const themeRerender = () => { if (S.data) renderReview(S.data); };
+
+  function themeDateCanStep(step) {
+    const chain = themeDateChain();
+    const idx = chain.indexOf(S.themeHist.date || '');
+    return idx >= 0 && idx + step >= 0 && idx + step < chain.length;
+  }
+
+  /** step=+1 切到更早一个交易日；step=-1 切到更新一个交易日（最新历史日的后一天回到实时） */
+  function themeDateStep(step) {
+    if (S.themeHist.loading) return;
+    const chain = themeDateChain();
+    const idx = chain.indexOf(S.themeHist.date || '');
+    const next = chain[idx + step];
+    if (next === undefined) return;
+    loadThemeDate(next);
+  }
+
+  /** 不加载历史卡片，只初始化可回看交易日列表 */
+  async function initThemeDates() {
+    try {
+      const r = await fetch('/api/theme-history', { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.error && j.dates) S.themeHist.dates = j.dates;
+    } catch (e) { /* 日期列表非关键，失败则下拉只有实时 */ }
+    if (S.data && S.tab === 'review') themeRerender();
+  }
+
+  /** 选择交易日：只替换主线题材卡片，不重拉整个 dashboard */
+  async function loadThemeDate(date) {
+    const d = String(date || '');
+    if (d && !/^\d{8}$/.test(d)) return;
+    const req = ++S.themeHist.req;
+    S.themeHist.date = d;
+    S.themeHist.loading = !!d;
+    S.themeHist.error = null;
+    if (!d) {
+      S.themeHist.data = null;
+      themeRerender();
+      return;
+    }
+    themeRerender(); // 立刻显示载入态
+    try {
+      const r = await fetch('/api/theme-history?date=' + encodeURIComponent(d), { cache: 'no-store' });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      if (req !== S.themeHist.req) return; // 快速连按时丢弃过期响应
+      S.themeHist.data = j;
+      if (j.dates && j.dates.length) S.themeHist.dates = j.dates;
+    } catch (e) {
+      if (req !== S.themeHist.req) return;
+      S.themeHist.error = e.message;
+      S.themeHist.data = null;
+      const box = $('alertBox');
+      if (box) { box.style.display = ''; box.textContent = '历史主线题材加载失败：' + e.message; }
+    } finally {
+      if (req !== S.themeHist.req) return;
+      S.themeHist.loading = false;
+      themeRerender();
+    }
+  }
+
+  function themeDateCtrlHtml(m) {
+    const th = S.themeHist, dates = th.dates || [], chain = themeDateChain();
+    const opts = chain.map(v => {
+      const row = dates.find(x => String(x.date || x) === v);
+      const label = v
+        ? themeDateLabel(v) + '（' + (row ? (row.count || 0) : 0) + ' 涨停 / ' + (row ? (row.dtCount || 0) : 0) + ' 跌停）'
+        : '实时（' + (m.poolDate ? themeDateLabel(m.poolDate) : '当前') + '）';
+      return '<option value="' + E(v) + '"' + (v === (th.date || '') ? ' selected' : '') + '>' + E(label) + '</option>';
+    }).join('');
+    return '<div class="theme-date-ctrl">' +
+      '<button type="button" class="btn btn-sm" id="themePrevDay" title="前一天：← 或 ["' + (themeDateCanStep(1) ? '' : ' disabled') + '>← 前一天</button>' +
+      '<select class="sel sel-sm" id="themeDate" title="选择交易日回看历史主线题材">' + opts + '</select>' +
+      '<button type="button" class="btn btn-sm" id="themeNextDay" title="后一天：→ 或 ]"' + (themeDateCanStep(-1) ? '' : ' disabled') + '>后一天 →</button>' +
+      '<span class="theme-shortcut">快捷键 ← / →（或 [ / ]）</span>' +
+      '</div>';
   }
 
   /* ─────────────── 短线推荐 ─────────────── */
