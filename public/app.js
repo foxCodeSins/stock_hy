@@ -193,6 +193,7 @@
     srSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
     ddx: null, ddxLoading: false, ddxError: null, ddxAt: 0, ddxMethodOpen: false,
     ddxFactorOpen: true, ddxFactorKey: '',
+    ddxComboOpen: true, ddxComboSort: 'adj', ddxComboVerifiedOnly: false,
     ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
@@ -3879,6 +3880,93 @@
       '<button class="btn btn-ghost btn-sm" id="ddxFactorToggle">' + (open ? '收起明细' : '展开明细') + '</button></div>' +
       kpis + concl + comboHtml + splitNote + body + '</div>';
   }
+  /* ── 最优组合个股排行：本轮命中清单 + 历史命中个股回测排行 ── */
+  function ddxComboRankCard(r) {
+    const cr = (r && r.comboRank) || {};
+    if (!cr.available) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>★ 最优组合 · 个股排行</h4></div>' +
+        '<div class="small muted">' + E(cr.reason || '暂无组合排行数据') + '</div></div>';
+    }
+    const cs = cr.comboStat || {}, conds = cr.conditions || [];
+    const fmt = v => (v === null || v === undefined) ? '—' : E(v);
+    const cls = v => Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : '');
+    const kpi = (label, val, c) => '<div class="pb-kpi"><span>' + label + '</span><b class="' + (c || '') + '">' + (val === null || val === undefined ? '—' : val) + '</b></div>';
+    const kpis = '<div class="sr-kpis" style="margin-top:10px">' +
+      kpi('命中信号 / 个股', cs.n + ' / ' + cr.stockCount) +
+      kpi('组合次日涨停率', cs.limitRate === null ? '—' : cs.limitRate + '%', 'up') +
+      kpi('全样本基准', cs.baseRate + '%') +
+      kpi('相对 lift', cs.lift === null ? '—' : cs.lift + '×', cs.lift >= 1.15 ? 'up' : '') +
+      kpi('平均开→收', cs.retOC === null ? '—' : (cs.retOC > 0 ? '+' : '') + cs.retOC + '%', cls(cs.retOC)) +
+      kpi('本轮命中', (cr.latestHits || []).length + ' 只') + '</div>';
+    const condHtml = '<div class="ddx-combo"><b>★ 最优组合条件</b>：' +
+      conds.map(c => '<span class="tag purple">' + E(c.label) + ' ' + E(c.cond) + '</span>').join(' <span class="muted">+</span> ') +
+      (cs.holdout ? ' <span class="muted">→ 样本外验证 ' + E(cs.oosBase) + '% → <b class="up">' + E(cs.holdout.limitRate) + '%</b>（n=' + E(cs.holdout.n) + '，lift ' + E(cs.holdout.lift) + '×）</span>' : '') +
+      ' <span class="muted">· 个股名单见下方排行</span></div>';
+
+    const lh = cr.latestHits || [];
+    const latestRows = lh.map((x, i) => {
+      const f = x.factors || {};
+      return '<tr><td>' + (i + 1) + '</td><td class="left"><span class="stock-link" data-stock-code="' + E(x.code) + '">' + E(x.name) + '</span> <span class="em-code">' + E(x.code) + '</span></td>' +
+        '<td class="ddx-exp">' + (x.expected === null || x.expected === undefined ? '—' : E(x.expected) + '%') + '</td>' +
+        '<td>' + (x.prob === null || x.prob === undefined ? '—' : E(x.prob) + '%') + '</td>' +
+        '<td>' + E(x.ddx) + '</td><td>' + E(x.body) + '%</td><td>' + E(x.turnover) + '%</td>' +
+        '<td class="' + cls(x.pct) + '">' + E(x.pct) + '%</td>' +
+        '<td><b class="up">' + fmt(f.zt20) + '</b></td><td><b class="up">' + (f.amp === null || f.amp === undefined ? '—' : E(f.amp) + '%') + '</b></td>' +
+        '<td>' + (f.pos60 === null || f.pos60 === undefined ? '—' : E(f.pos60) + '%') + '</td><td>' + fmt(f.outStreak) + '</td>' +
+        '<td class="' + cls(x.main) + '">' + (x.mainYi === null || x.mainYi === undefined ? '—' : E(x.mainYi) + '亿') + '</td>' +
+        '<td>' + E(x.floatCap) + '亿</td>' +
+        '<td>' + (x.popTop500 ? '<span class="tag blue">人气 #' + E(x.popRank) + '</span>' : '—') + '</td>' +
+        '<td><span class="muted">待验证</span></td></tr>';
+    }).join('');
+    const latestTable = '<div class="ddx-sub"><h5>① 本轮命中清单（' + E(cr.latestDate || '') + '，按 walk-forward 预期概率排序）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">这 ' + lh.length + ' 只是最近一个交易日同时满足 DDX 首红与最优组合条件的个股；尚无次日数据，属待验证信号，不计入下方历史胜率。</div>' +
+      (lh.length ? '<div class="tbl-wrap ddx-tbl ddx-combo-wrap"><table><thead><tr>' +
+        '<th>#</th><th class="left">个股</th><th>预期概率</th><th>分层回测概率</th><th>DDX</th><th>实体</th><th>换手</th><th>当日</th><th>前20日涨停</th><th>振幅</th><th>60日位置</th><th>主力连流出</th><th>主力净额</th><th>流通市值</th><th>人气</th><th>状态</th>' +
+        '</tr></thead><tbody>' + latestRows + '</tbody></table></div>' : '<div class="empty">本轮无个股命中最优组合</div>') + '</div>';
+
+    const sort = S.ddxComboSort || 'adj';
+    let rank = (cr.rank || []).slice();
+    if (S.ddxComboVerifiedOnly) rank = rank.filter(x => x.verified > 0);
+    const val = (x, k, d) => (x[k] === null || x[k] === undefined ? d : x[k]);
+    const cmp = ({
+      adj: (a, b) => (b.adjRate - a.adjRate) || (val(b, 'avgCC', -99) - val(a, 'avgCC', -99)) || b.hits - a.hits,
+      rate: (a, b) => ((b.verified >= 2 ? val(b, 'rate', -1) : -1) - (a.verified >= 2 ? val(a, 'rate', -1) : -1)) || b.hits - a.hits || b.adjRate - a.adjRate,
+      ret: (a, b) => (val(b, 'avgCC', -99) - val(a, 'avgCC', -99)) || b.verified - a.verified || b.adjRate - a.adjRate,
+      hits: (a, b) => b.hits - a.hits || b.adjRate - a.adjRate || b.verified - a.verified,
+      latest: (a, b) => (Number(!!b.latestHit) - Number(!!a.latestHit)) || b.lastDate.localeCompare(a.lastDate) || b.adjRate - a.adjRate
+    })[sort] || ((a, b) => b.adjRate - a.adjRate);
+    rank.sort(cmp);
+    const rankRows = rank.slice(0, 100).map((x, i) => {
+      const ls = x.lastSignal || {}, lf = ls.factors || {};
+      const tip = '最近信号 ' + fmt(ls.date) + '：DDX ' + fmt(ls.ddx) + ' · 前20日涨停 ' + fmt(lf.zt20) + ' 次 · 振幅 ' + (lf.amp === null || lf.amp === undefined ? '—' : E(lf.amp) + '%') +
+        (ls.next ? ' · 次日' + (ls.next.limitUp ? '涨停' : fmt(ls.next.pct) + '%') + ' · 开→收 ' + fmt(ls.next.retOC) + '%' : ' · 待验证');
+      return '<tr' + (x.latestHit ? ' class="ddx-rank-latest"' : '') + '><td>' + (i + 1) + '</td>' +
+        '<td class="left" title="' + tip + '"><span class="stock-link" data-stock-code="' + E(x.code) + '">' + E(x.name) + '</span> <span class="em-code">' + E(x.code) + '</span>' +
+        (x.latestHit ? ' <span class="ddx-hit" title="本轮最新信号日也命中组合">★本轮</span>' : '') + '</td>' +
+        '<td>' + x.hits + '</td><td>' + x.verified + '</td><td>' + x.limitUp + '</td>' +
+        '<td class="' + cls(x.rate) + '">' + (x.rate === null ? '—' : E(x.rate) + '%') + '</td>' +
+        '<td class="ddx-exp"><b>' + E(x.adjRate) + '%</b></td>' +
+        '<td class="' + cls(x.avgOC) + '">' + (x.avgOC === null ? '—' : E(x.avgOC) + '%') + '</td>' +
+        '<td class="' + cls(x.avgCC) + '">' + (x.avgCC === null ? '—' : E(x.avgCC) + '%') + '</td>' +
+        '<td>' + (x.avgExpected === null ? '—' : E(x.avgExpected) + '%') + '</td>' +
+        '<td>' + E(x.lastDate) + '</td><td>' + E(x.floatCap) + '亿</td></tr>';
+    }).join('');
+    const rankTable = '<div class="ddx-sub"><h5>② 历史命中个股排行（' + rank.length + ' 只' + (S.ddxComboVerifiedOnly ? '，仅已验证' : '') + '）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">按个股聚合全部命中组合的信号；「实际涨停率」为已验证信号的次日真实涨停频率，「收缩涨停率」为抑制小样本后的默认排序分。点击个股名查看 K 线，鼠标悬停看最近一次信号详情。</div>' +
+      '<div class="tbl-wrap ddx-tbl ddx-combo-wrap"><table><thead><tr>' +
+      '<th>#</th><th class="left">个股</th><th>命中</th><th>已验证</th><th>涨停次数</th><th>实际涨停率</th><th>收缩涨停率</th><th>平均开→收</th><th>平均收→收</th><th>平均预期</th><th>最近信号日</th><th>流通市值</th>' +
+      '</tr></thead><tbody>' + (rankRows || '<tr><td colspan="12" class="muted">当前筛选下无个股</td></tr>') + '</tbody></table></div></div>';
+    const ctrl = '<label>排序 </label><select class="sel sel-sm" id="ddxComboSort">' +
+      [['adj', '收缩涨停率'], ['rate', '实际涨停率'], ['ret', '平均收→收'], ['hits', '命中次数'], ['latest', '本轮优先']]
+        .map(o => '<option value="' + o[0] + '"' + (sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+      ' <label>仅已验证 </label><select class="sel sel-sm" id="ddxComboVerified"><option value="0"' + (!S.ddxComboVerifiedOnly ? ' selected' : '') + '>不限</option><option value="1"' + (S.ddxComboVerifiedOnly ? ' selected' : '') + '>是</option></select>';
+    const open = S.ddxComboOpen;
+    const body = open ? (latestTable + rankTable + '<div class="ddx-concl" style="margin-top:10px">' + E(cr.rankNote || '') + '</div>') : '';
+    return '<div class="card pad ddx-combo-rank" style="margin-top:12px"><div class="sm-block-head"><h4>★ 最优组合 · 个股排行</h4>' +
+      '<span class="small muted">' + ctrl + '</span>' +
+      '<button class="btn btn-ghost btn-sm" id="ddxComboToggle">' + (open ? '收起' : '展开') + '</button></div>' +
+      kpis + condHtml + '<div class="small muted" style="margin:2px 0 6px">' + E(cr.note || '') + '</div>' + body + '</div>';
+  }
   function ddxFilterSignature(f) {
     const x = f || collectFilters();
     return [x.board || '全部', x.capMin || '', x.capMax || '', S.ddxOpts.board || '全部'].join('|');
@@ -4025,7 +4113,7 @@
       '<div class="small muted sr-sample-hint" id="ddxSampleHint">向下滚动可继续查看更早的历史信号</div>' +
       '<button class="btn btn-ghost btn-sm" id="ddxSampleMore" style="display:none;margin-top:8px">加载更早的样本</button></div>';
 
-    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + listCard + sampleCard + ddxMethodCard() +
+    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + ddxComboRankCard(r) + listCard + sampleCard + ddxMethodCard() +
       '<div class="disclaimer" style="margin-top:14px"><strong>免责声明</strong>：' + E(m.disclaimer || '') + '</div>';
     // 回填控件值（render 会重建 DOM，必须每次设置）
     setSel('ddxScan', o.scan); setSel('ddxWindow', o.window); setSel('ddxDdxMin', o.ddxMin);
@@ -4044,6 +4132,9 @@
     const mt = $('ddxMethodToggle'); if (mt) mt.onclick = () => { S.ddxMethodOpen = !S.ddxMethodOpen; renderDdxFirstRed(); };
     const ft = $('ddxFactorToggle'); if (ft) ft.onclick = () => { S.ddxFactorOpen = !S.ddxFactorOpen; renderDdxFirstRed(); };
     const fp = $('ddxFactorPick'); if (fp) fp.onchange = e => { S.ddxFactorKey = e.target.value; renderDdxFirstRed(); };
+    const cbt = $('ddxComboToggle'); if (cbt) cbt.onclick = () => { S.ddxComboOpen = !S.ddxComboOpen; renderDdxFirstRed(); };
+    const cbs = $('ddxComboSort'); if (cbs) cbs.onchange = e => { S.ddxComboSort = e.target.value; renderDdxFirstRed(); };
+    const cbv = $('ddxComboVerified'); if (cbv) cbv.onchange = e => { S.ddxComboVerifiedOnly = e.target.value === '1'; renderDdxFirstRed(); };
     bindDdxSamples();
     renderDdxSampleRows();
     if (!S.ddxSamples.rows.length) loadDdxSamples(true);

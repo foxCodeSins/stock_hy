@@ -1116,5 +1116,11 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .ddx-best{background:#fff8ec}
 .ddx-hit{color:var(--purple);font-weight:700;cursor:help}
 .ddx-exp{color:var(--blue);font-weight:600}
+/* ── 最优组合个股排行：本轮清单 + 历史回测排行 ── */
+.ddx-combo-rank .ddx-tbl{max-height:420px}
+.ddx-combo-wrap table{min-width:980px}
+.ddx-rank-latest{background:#fff8ec}
+.ddx-rank-latest:hover{background:#fff1d8}
+.ddx-rank-latest td.left{font-weight:600}
 @media(max-width:1100px){.sr-kpis{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:680px){.sr-kpis{grid-template-columns:repeat(2,1fr)}}

@@ -1293,6 +1293,8 @@ async function getDdxFirstRed(query, force) {
       }));
       result.samples = allSamples.slice(0, 120);
       result.sampleTotal = allSamples.length;
+      // 最优组合个股排行：基于全量样本（含历史已验证 + 最新待验证）聚合到个股，随主响应下发
+      result.comboRank = buildDdxComboRank(result, allSamples);
       const meta = {
         scannedCandidates: cand.length, usedCodes: inputs.length, noKline, noFund, nonEmFund, scan,
         elapsedMs: Date.now() - t0,
@@ -1333,6 +1335,117 @@ async function getDdxFirstRedSamples(query) {
   const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
   const limit = Math.max(10, Math.min(200, Math.floor(Number(query.limit) || 80)));
   return { ok: true, total: all.length, offset, limit, rows: all.slice(offset, offset + limit), asOf: entry.value.result && entry.value.result.asOf };
+}
+
+/**
+ * 最优组合个股排行。
+ * 只统计命中「样本外验证的更优组合」的信号，按个股聚合：
+ *  - 历史胜率只用已验证信号（next 存在）的次日真实结果，待验证信号不计入；
+ *  - 默认排序用贝叶斯收缩涨停率，抑制「只命中 1 次且涨停 → 100%」的小样本偶然；
+ *  - 本轮（最新信号日）命中单列为可跟踪清单，其预期概率为 walk-forward 预测，不是承诺。
+ * 组合条件与命中判定均只用信号日盘后可见的日线 / 资金数据，不含未来函数。
+ */
+function buildDdxComboRank(result, allSamples) {
+  const fr = (result && result.factorReport) || {};
+  const combo = fr.combo || null;
+  const conditions = combo ? (combo.conditions || []).map(c => ({ key: c.key, label: c.label, cond: c.cond })) : [];
+  const latestDate = (result && result.latestDate) || null;
+  const empty = {
+    available: false, reason: combo ? '本次回测无个股命中最优组合条件' : '本次未发现样本外稳健的更优组合，无法输出组合个股排行',
+    conditions, comboStat: null, latestDate, latestHits: [], rank: [], stockCount: 0, rankNote: '', note: ''
+  };
+  if (!combo || !Array.isArray(allSamples) || !allSamples.length) return empty;
+  const hits = allSamples.filter(s => s.comboHit);
+  if (!hits.length) return empty;
+  const baseRate = Number((result && result.overall && result.overall.limitRate)) || 0;
+  const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+  const mean = arr => { const v = arr.filter(x => Number.isFinite(x)); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null; };
+  const winRate = arr => { const v = arr.filter(x => Number.isFinite(x)); return v.length ? +(v.filter(x => x > 0).length / v.length * 100).toFixed(1) : null; };
+
+  const verified = hits.filter(s => s.next && !s.pending);
+  const lu = verified.filter(s => s.next && s.next.limitUp).length;
+  const rate = verified.length ? +(lu / verified.length * 100).toFixed(1) : null;
+  const comboStat = {
+    n: hits.length, verified: verified.length, limitUp: lu, limitRate: rate,
+    retOC: mean(verified.map(s => num(s.next && s.next.retOC))),
+    retCC: mean(verified.map(s => num(s.next && s.next.retCC))),
+    winCC: winRate(verified.map(s => num(s.next && s.next.retCC))),
+    baseRate, lift: baseRate > 0 && rate !== null ? +(rate / baseRate).toFixed(2) : null,
+    train: combo.train || null, holdout: combo.holdout || null,
+    trainBase: combo.trainBase, oosBase: combo.oosBase
+  };
+
+  // 本轮命中：从最新信号列表补充收盘价 / 分层回测概率 / 人气等实盘可见字段
+  const listByCode = new Map(((result && result.list) || []).map(x => [x.code, x]));
+  const latestHits = hits.filter(s => s.date === latestDate).map(s => {
+    const x = listByCode.get(s.code) || {}, f = s.factors || {};
+    const mainYi = num(x.mainYi) !== null ? num(x.mainYi) : (num(s.main) !== null ? +(num(s.main) / 1e8).toFixed(2) : null);
+    return {
+      code: s.code, name: s.name, board: s.board || null, floatCap: s.floatCap,
+      date: s.date, close: num(x.close), ddx: s.ddx, ddx1: s.ddx1, ddx2: s.ddx2, ddx3: s.ddx3,
+      body: s.body, turnover: s.turnover, pct: s.pct, main: s.main, mainYi,
+      expected: num(s.expected), prob: num(x.prob), probBasis: x.probBasis || null,
+      histN: num(x.histN), histRate: num(x.histRate), expOC: num(x.expOC),
+      popRank: num(x.popRank), popTop500: !!x.popTop500,
+      factors: { zt20: num(f.zt20), amp: num(f.amp), pos60: num(f.pos60), outStreak: num(f.outStreak) },
+      pending: !!s.pending
+    };
+  }).sort((a, b) => (Number(b.expected) || 0) - (Number(a.expected) || 0) || (Number(b.ddx) || 0) - (Number(a.ddx) || 0));
+
+  // 按个股聚合：命中次数、已验证次数、实际涨停、次日收益、最近一次信号详情
+  const ALPHA = 10, prior = baseRate / 100;
+  const by = new Map();
+  hits.forEach(s => {
+    const f = s.factors || {};
+    let g = by.get(s.code);
+    if (!g) {
+      g = { code: s.code, name: s.name, board: s.board || null, floatCap: s.floatCap,
+        hits: 0, verified: 0, pending: 0, limitUp: 0, retOC: [], retCC: [], expected: [],
+        lastDate: '', latestHit: false, lastSignal: null };
+      by.set(s.code, g);
+    }
+    g.hits++;
+    if (s.pending || !s.next) g.pending++;
+    else {
+      g.verified++;
+      if (s.next.limitUp) g.limitUp++;
+      const o = num(s.next.retOC), c = num(s.next.retCC);
+      if (o !== null) g.retOC.push(o);
+      if (c !== null) g.retCC.push(c);
+    }
+    const e = num(s.expected);
+    if (e !== null) g.expected.push(e);
+    if (s.date >= g.lastDate) {
+      g.lastDate = s.date;
+      g.lastSignal = {
+        date: s.date, ddx: s.ddx, body: s.body, turnover: s.turnover, pct: s.pct, expected: e,
+        factors: { zt20: num(f.zt20), amp: num(f.amp), pos60: num(f.pos60), outStreak: num(f.outStreak) },
+        next: s.next ? { limitUp: !!s.next.limitUp, pct: s.next.pct, retOC: s.next.retOC, retCC: s.next.retCC } : null,
+        pending: !!s.pending
+      };
+    }
+    if (s.date === latestDate) g.latestHit = true;
+  });
+  const rank = [...by.values()].map(g => {
+    const rawRate = g.verified ? +(g.limitUp / g.verified * 100).toFixed(1) : null;
+    return {
+      code: g.code, name: g.name, board: g.board, floatCap: g.floatCap,
+      hits: g.hits, verified: g.verified, pending: g.pending, limitUp: g.limitUp,
+      rate: rawRate,
+      adjRate: +(((g.limitUp + ALPHA * prior) / (g.verified + ALPHA)) * 100).toFixed(2),
+      avgOC: mean(g.retOC), avgCC: mean(g.retCC), avgExpected: mean(g.expected),
+      lastDate: g.lastDate, latestHit: g.latestHit, lastSignal: g.lastSignal
+    };
+  }).sort((a, b) => (b.adjRate - a.adjRate) || ((b.avgCC === null ? -99 : b.avgCC) - (a.avgCC === null ? -99 : a.avgCC)) || b.hits - a.hits || b.lastDate.localeCompare(a.lastDate));
+
+  return {
+    available: true, conditions, comboStat, latestDate, latestHits, rank, stockCount: rank.length,
+    note: '最优组合＝因子探索中训练段筛选、样本外验证稳健且能提升次日涨停率的条件集合；本表只统计全部命中该组合的信号，按个股聚合后给出回测排行。',
+    rankNote: '默认按贝叶斯收缩涨停率排序：adj=(该股命中组合后次日涨停次数 + 10×全样本基准 ' + baseRate + '%) ÷ (已验证次数 + 10)，' +
+      '用于抑制「只命中 1 次且涨停 → 100%」的小样本偶然；平均开→收 / 收→收为已验证信号的实际次日收益。' +
+      '组合条件与命中判定只使用信号日盘后可见的日线 / 资金数据，次日结果仅用于事后统计；最新信号日尚无次日数据的待验证信号不计入胜率，' +
+      '其「预期概率」来自 walk-forward 分层预测（只用该日之前的样本），不构成未来承诺。'
+  };
 }
 
 async function getBacktest(query, force) {
