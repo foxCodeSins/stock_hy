@@ -192,7 +192,7 @@
     srFilters: '', srPending: false, srLoadingNote: '',
     srSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
     ddx: null, ddxLoading: false, ddxError: null, ddxAt: 0, ddxMethodOpen: false,
-    ddxOpts: { scan: 900, window: 60, ddxMin: 1, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
+    ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
     bt: null, btLoading: false, btError: null, btOpen: false,
@@ -3834,7 +3834,7 @@
   function ddxSampleKey() { return ddxQueryParams().toString(); }
   function ddxSampleRow(s) {
     return '<tr><td>' + E(s.date) + '</td><td class="left"><span class="stock-link" data-stock-code="' + E(s.code) + '">' + E(s.name) + '</span> <span class="em-code">' + E(s.code) + '</span></td>' +
-      '<td>' + E(s.ddx) + '‱</td><td>' + E(s.body) + '%</td><td>' + E(s.turnover) + '%</td><td class="up">' + E(s.pct) + '%</td>' +
+      '<td>' + E(s.ddx) + '</td><td>' + E(s.body) + '%</td><td>' + E(s.turnover) + '%</td><td class="up">' + E(s.pct) + '%</td>' +
       '<td>' + (s.pending ? '<span class="muted">待验证</span>' : (s.next && s.next.limitUp ? '<b class="up">涨停</b>' : '<span class="down">' + E(s.next && s.next.pct) + '%</span>')) + '</td>' +
       '<td class="' + (s.next && s.next.retOC > 0 ? 'up' : 'down') + '">' + (s.pending || !s.next ? '—' : E(s.next.retOC) + '%') + '</td>' +
       '<td class="' + (s.next && s.next.retCC > 0 ? 'up' : 'down') + '">' + (s.pending || !s.next ? '—' : E(s.next.retCC) + '%') + '</td></tr>';
@@ -3885,13 +3885,13 @@
       '<div class="pb-controls">' +
       '<label>扫描 <select class="sel" id="ddxScan"><option value="400">400 只</option><option value="900" selected>900 只</option><option value="1500">1500 只</option><option value="2000">全市场2000</option></select></label>' +
       '<label>回测 <select class="sel" id="ddxWindow"><option value="30">近 30 日</option><option value="60" selected>近 60 日</option><option value="90">近 90 日</option><option value="120">近 120 日</option></select></label>' +
-      '<label>DDX≥ <select class="sel" id="ddxDdxMin"><option value="1" selected>1‱</option><option value="5">5‱</option><option value="10">10‱</option><option value="30">30‱</option><option value="50">50‱</option></select></label>' +
-      '<label>口径 <select class="sel" id="ddxSmooth"><option value="0" selected>当日柱值</option><option value="1">DDX1平滑</option></select></label>' +
+      '<label>DDX≥ <select class="sel" id="ddxDdxMin"><option value="0.01" selected>0.01</option><option value="0.05">0.05</option><option value="0.1">0.10</option><option value="0.3">0.30</option><option value="0.5">0.50</option></select></label>' +
+      '<label>口径 <select class="sel" id="ddxSmooth"><option value="0" selected>当日柱值</option><option value="1">60日平滑线</option></select></label>' +
       '<label>实体≤ <select class="sel" id="ddxBodyMax"><option value="3">3%</option><option value="5" selected>5%</option><option value="8">8%</option></select></label>' +
       '<label>换手≥ <select class="sel" id="ddxTurnMin"><option value="3">3%</option><option value="5" selected>5%</option><option value="8">8%</option><option value="10">10%</option></select></label>' +
       '<label>板块 <select class="sel" id="ddxBoard"><option value="全部">全部</option><option value="主板">主板</option><option value="创业板">创业板</option><option value="科创板">科创板</option></select></label>' +
       '<button class="btn btn-primary" id="ddxRefresh">重新回测</button>' +
-      '<span class="small muted">复刻东财 ddx1120：全市场换手快筛 → 东财日线资金流 → 当日DDX≥阈值 + 前一日<0 + 实体&lt;上限 + 换手≥下限 + 未炸板；首次约 60~120 秒</span></div>' +
+      '<span class="small muted">复刻东财 ddx1120：DDX 与东财终端同量纲（百分数小数）→ 全市场换手快筛 → 东财日线资金流 → 当日DDX≥阈值 + 前一日&lt;0 + 实体&lt;上限 + 换手≥下限 + 未炸板；首次约 60~120 秒</span></div>' +
       '<div class="small" style="margin-top:8px"><b>已生效筛选</b>：' + E(ddxAppliedFilters(m)) + '</div>' +
       '<div class="small muted" style="margin-top:5px">' + E(m.candidateNote || '') + '</div></div>';
     // 回填 select 当前值
@@ -3916,20 +3916,21 @@
     list.sort((a, b) => byPop ? (rankOf(a) - rankOf(b) || (b.ddx - a.ddx)) : ((b.ddx - a.ddx) || (b.turnover - a.turnover)));
     const listCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最新信号股（' + E(r.latestDate || '') + ' · ' + list.length + ' 只）</h4>' +
       '<span class="small muted"><label>人气门槛 </label><select class="sel sel-sm" id="ddxPopOnly"><option value="1"' + (o.popOnly ? ' selected' : '') + '>仅前500</option><option value="0"' + (!o.popOnly ? ' selected' : '') + '>不限</option></select>' +
-      ' <label>排序 </label><select class="sel sel-sm" id="ddxSort"><option value="pop"' + (o.sort === 'pop' ? ' selected' : '') + '>股吧人气</option><option value="ddx"' + (o.sort === 'ddx' ? ' selected' : '') + '>DDX代理</option></select>' +
+      ' <label>排序 </label><select class="sel sel-sm" id="ddxSort"><option value="pop"' + (o.sort === 'pop' ? ' selected' : '') + '>股吧人气</option><option value="ddx"' + (o.sort === 'ddx' ? ' selected' : '') + '>DDX</option></select>' +
       ' · 概率=历史同口径次日涨停率</span></div>' +
       '<div class="small muted" style="margin:2px 0 8px">' + E(m.popularityNote || '') + '</div>' +
       '<div class="sr-list">' + (list.length ? list.map(x => '<div class="pb-item" data-code="' + E(x.code) + '">' +
         '<div class="pb-item-top"><span class="stock-link" data-stock-code="' + E(x.code) + '"><b>' + E(x.name) + '</b> <span class="em-code">' + E(x.code) + '</span></span>' +
-        '<span class="tag blue">DDX ' + E(x.ddx) + '‱</span><span class="tag">实体 ' + E(x.body) + '%</span><span class="tag">换手 ' + E(x.turnover) + '%</span>' +
+        '<span class="tag blue">DDX ' + E(x.ddx) + '</span><span class="tag">实体 ' + E(x.body) + '%</span><span class="tag">换手 ' + E(x.turnover) + '%</span>' +
         (x.popTop500 ? '<span class="tag blue">人气 #' + E(x.popRank) + '</span>' : (x.popRank ? '<span class="tag">人气 #' + E(x.popRank) + '</span>' : '')) +
         '<span class="sr-spacer"></span><span class="sr-prob">次日涨停率 <b>' + (x.prob === null ? '—' : E(x.prob) + '%') + '</b></span></div>' +
         '<div class="pb-item-meta"><span>收盘 ' + E(x.close) + '</span><span>当日 ' + E(x.pct) + '%</span><span>主力净额 <b class="' + (Number(x.main) >= 0 ? 'up' : 'down') + '">' + E(x.mainYi) + '亿</b></span><span>流通市值 ' + E(x.floatCap) + '亿</span><span>预期开→收 ' + E(x.expOC) + '%</span></div>' +
+        '<div class="ddx-lines"><span>DDX <b>' + E(x.ddx) + '</b></span><span>DDX1(60日平滑) <b class="' + (Number(x.ddx1) >= 0 ? 'up' : 'down') + '">' + (x.ddx1 === null || x.ddx1 === undefined ? '—' : E(x.ddx1)) + '</b></span><span>DDX2(5日均) <b class="' + (Number(x.ddx2) >= 0 ? 'up' : 'down') + '">' + (x.ddx2 === null || x.ddx2 === undefined ? '—' : E(x.ddx2)) + '</b></span><span>DDX3(10日均) <b class="' + (Number(x.ddx3) >= 0 ? 'up' : 'down') + '">' + (x.ddx3 === null || x.ddx3 === undefined ? '—' : E(x.ddx3)) + '</b></span></div>' +
         '<div class="small muted" style="margin-top:5px">' + E((x.basis || []).join(' · ')) + '</div></div>').join('') : '<div class="empty">当前人气门槛下无信号，切「不限」查看全部</div>') + '</div></div>';
 
     const sampleCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最近信号样本（含次日结果）</h4><span class="small muted" id="ddxSampleCount">载入中…</span></div>' +
       '<div class="small muted" style="margin:2px 0 8px">pending=最新信号日尚无次日数据；按信号日由近到远排列，向下滚动查看更早记录</div>' +
-      '<div class="tbl-wrap sr-samples-wrap" id="ddxSamplesScroll"><table><thead><tr><th>信号日</th><th class="left">个股</th><th>DDX(‱)</th><th>实体</th><th>换手</th><th>当日</th><th>次日涨停</th><th>开→收</th><th>收→收</th></tr></thead><tbody id="ddxSamplesBody"></tbody></table></div>' +
+      '<div class="tbl-wrap sr-samples-wrap" id="ddxSamplesScroll"><table><thead><tr><th>信号日</th><th class="left">个股</th><th>DDX</th><th>实体</th><th>换手</th><th>当日</th><th>次日涨停</th><th>开→收</th><th>收→收</th></tr></thead><tbody id="ddxSamplesBody"></tbody></table></div>' +
       '<div class="small muted sr-sample-hint" id="ddxSampleHint">向下滚动可继续查看更早的历史信号</div>' +
       '<button class="btn btn-ghost btn-sm" id="ddxSampleMore" style="display:none;margin-top:8px">加载更早的样本</button></div>';
 
@@ -3958,7 +3959,7 @@
     if (S.ddxLoading) { S.ddxPending = true; return; }
     S.ddxLoading = true;
     const sig = ddxFilterSignature(); S.ddxFilters = sig;
-    if (!S.ddx) $('pane-ddx').innerHTML = '<div class="card empty">正在按「当日DDX代理翻红 + 实体&lt;5% + 换手≥5% + 未炸板」筛选个股并回测次日表现…<br><span class="small muted">首次需拉取数百只个股的日K与资金流，约 30~90 秒。</span></div>';
+    if (!S.ddx) $('pane-ddx').innerHTML = '<div class="card empty">正在按「当日DDX首次翻红（东财同量纲）+ 实体&lt;5% + 换手≥5% + 未炸板」筛选个股并回测次日表现…<br><span class="small muted">首次需拉取数百只个股的日K与资金流，约 30~90 秒。</span></div>';
     else renderDdxFirstRed();
     const q = ddxQueryParams(); if (force) q.set('force', '1');
     let failed = false;
@@ -5359,7 +5360,7 @@
           '竞价涨跌幅 ' + (q.open > 0 && q.prevClose > 0 ? (q.open > q.prevClose ? '+' : '') + N((q.open - q.prevClose) / q.prevClose * 100) + '%' : '—') +
           '；竞价期间的委托撤单过程不展示。' +
           '<br><b>看图口径：</b>价格线以昨收价（灰色虚线）为界，<b style="color:var(--up)">水上红色</b>、<b style="color:var(--down)">水下绿色</b>；横轴为固定交易时段，盘中曲线只画到当前时刻、右侧留白。' +
-          '<b>DDX / DDZ 为第三方专有算法指标，公开接口无法取得真实序列，此处用真实的特大单/大单资金快照替代，非东财终端真值</b>；DDX首红精选模块另按公开公式给出可回测的近似值并已明确标注。' +
+          '<b>真 DDX / DDZ 为基于 Level-2 逐单数据的第三方专有指标，公开接口无法取得逐笔序列，此处只画真实的特大单/大单资金快照，非东财终端真值</b>；「DDX首红精选」模块另按官方公式用东财同源日线资金流给出与终端同量纲（百分数小数）的 DDX/DDX1/DDX2/DDX3 近似值，量纲与方向一致但不保证逐位相同。' +
           '<b>分钟级数据，不是逐笔成交，不构成投资建议。</b></div>';
       }
       const bt = $('smBackToday');
