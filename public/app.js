@@ -192,6 +192,7 @@
     srFilters: '', srPending: false, srLoadingNote: '',
     srSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
     ddx: null, ddxLoading: false, ddxError: null, ddxAt: 0, ddxMethodOpen: false,
+    ddxFactorOpen: true, ddxFactorKey: '',
     ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
@@ -3801,6 +3802,83 @@
       points.map(p => '<div class="kv"><span class="k">' + E(p.name) + '</span><span class="v">' + E(p.text) + '</span></div>').join('') +
       '</div></div>';
   }
+  /* ── 因子探索：单因子有效性 + 样本外验证 + 卡片概率依据 + 概率校准 ── */
+  function ddxFactorCard(r) {
+    const fr = (r && r.factorReport) || {};
+    if (!fr.available) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>因子探索 · 是否有更好的方法或因子</h4></div>' +
+        '<div class="small muted">' + E(fr.reason || '有效样本不足，暂不输出因子结论') + '</div></div>';
+    }
+    const sp = fr.split || {}, base = fr.base || {}, combo = fr.combo, cal = fr.calibration || {};
+    const factors = fr.factors || [], robust = factors.filter(f => f.robust);
+    const fmt = v => (v === null || v === undefined) ? '—' : E(v);
+    const signCls = v => Number(v) > 0 ? 'up' : (Number(v) < 0 ? 'down' : '');
+    const kpi = (label, val, cls) => '<div class="pb-kpi"><span>' + label + '</span><b class="' + (cls || '') + '">' + (val === null || val === undefined ? '—' : val) + '</b></div>';
+    const kpis = '<div class="sr-kpis ddx-kpis" style="margin-top:10px">' +
+      kpi('基准次日涨停率', (base.rate === undefined ? base.limitRate : base.rate) + '%') +
+      kpi('样本外组合涨停率', combo ? combo.holdout.limitRate + '%' : '未发现', combo ? 'up' : '') +
+      kpi('样本外 lift', combo ? combo.holdout.lift + '×' : '—', combo ? 'up' : '') +
+      kpi('训练 / 验证样本', sp.trainN + ' / ' + sp.holdoutN) +
+      kpi('样本外稳健因子', robust.length + ' / ' + factors.length) +
+      kpi('校准 Brier', cal.brier) + '</div>';
+    const concl = '<div class="ddx-concl">' + E(fr.conclusion || '') + '</div>';
+    const comboHtml = combo
+      ? '<div class="ddx-combo"><b>样本外更优组合</b>：' + combo.conditions.map(c => '<span class="tag purple">' + E(c.label) + ' ' + E(c.cond) + '</span>').join(' <span class="muted">+</span> ') +
+        ' <span class="muted">→</span> 训练 ' + combo.trainBase + '% → <b class="up">' + combo.train.limitRate + '%</b>（n=' + combo.train.n + '，lift ' + combo.train.lift + '×）｜验证 ' + combo.oosBase + '% → <b class="up">' + combo.holdout.limitRate + '%</b>（n=' + combo.holdout.n + '，lift ' + combo.holdout.lift + '×），开→收均收益 ' + combo.holdout.retOC + '%</div>'
+      : '<div class="ddx-combo muted">本次未找到样本外稳健的更优组合（详见上方结论）。</div>';
+    const splitNote = '<div class="small muted" style="margin:6px 0 10px">按信号日时间切分：训练 ' + sp.trainN + ' 条（基准 ' + sp.trainRate + '%）→ 样本外 ' + sp.holdoutN + ' 条（基准 ' + sp.oosRate + '%）。只在训练段挑条件、验证段仅作检验；「稳健」＝验证段 lift≥1.15 且样本≥8。IC / rankIC 为因子值与次日收→收收益的 Pearson / Spearman 相关。</div>';
+
+    const open = S.ddxFactorOpen;
+    let body = '';
+    if (open) {
+      const rankRows = factors.map(f => {
+        const o = f.oos || {};
+        return '<tr' + (f.robust ? ' class="ddx-robust"' : '') + '><td class="left">' + E(f.label) + (f.unit ? ' <span class="muted">' + E(f.unit) + '</span>' : '') + '</td>' +
+          '<td>' + f.n + '</td><td class="' + signCls(f.ic) + '">' + fmt(f.ic) + '</td><td class="' + signCls(f.rankIc) + '">' + fmt(f.rankIc) + '</td>' +
+          '<td>' + fmt(f.monotonicity) + '</td><td>' + E(f.bestLabel || '—') + '</td><td>' + fmt(f.bestLift) + '</td>' +
+          '<td>' + (o.n === undefined ? '—' : o.n) + '</td><td class="' + (o.limitRate > 0 ? 'up' : '') + '">' + (o.limitRate === null || o.limitRate === undefined ? '—' : o.limitRate + '%') + '</td>' +
+          '<td class="' + (o.lift >= 1.15 ? 'up' : (o.lift !== null && o.lift !== undefined && o.lift < 1 ? 'down' : '')) + '">' + (o.lift === null || o.lift === undefined ? '—' : o.lift + '×') + '</td>' +
+          '<td>' + (f.robust ? '<b class="up">稳健</b>' : '<span class="muted">样本外失效</span>') + '</td></tr>';
+      }).join('');
+      const rankTable = '<div class="ddx-sub"><h5>① 因子排行榜（按 |rankIC| 降序）</h5><div class="tbl-wrap ddx-tbl"><table><thead><tr>' +
+        '<th class="left">因子</th><th>样本</th><th>IC</th><th>rankIC</th><th>单调性</th><th>训练最优档</th><th>训练lift</th><th>验证样本</th><th>验证涨停率</th><th>验证lift</th><th>样本外</th>' +
+        '</tr></thead><tbody>' + rankRows + '</tbody></table></div></div>';
+
+      const keys = factors.map(f => f.key);
+      const pick = keys.indexOf(S.ddxFactorKey) >= 0 ? S.ddxFactorKey : (factors[0] && factors[0].key);
+      const cur = factors.find(f => f.key === pick);
+      const picker = '<label>查看分档明细 </label><select class="sel sel-sm" id="ddxFactorPick">' +
+        factors.map(f => '<option value="' + E(f.key) + '"' + (f.key === pick ? ' selected' : '') + '>' + E(f.label) + '</option>').join('') + '</select>';
+      const detailRows = cur ? (cur.buckets || []).map(b => '<tr' + (b.idx === cur.bestIdx ? ' class="ddx-best"' : '') + '><td>' + E(b.label) + (b.idx === cur.bestIdx ? ' <b class="up">最优</b>' : '') + '</td>' +
+        '<td>' + b.n + '</td><td class="' + (b.lift > 1 ? 'up' : '') + '">' + (b.n < 8 || b.limitRate === null ? '—' : b.limitRate + '%') + '</td>' +
+        '<td>' + fmt(b.lift) + '</td><td>' + (b.n < 8 ? '—' : fmt(b.retOC) + '%') + '</td><td>' + (b.n < 8 ? '—' : fmt(b.retCC) + '%') + '</td>' +
+        '<td>' + (b.n < 8 ? '—' : fmt(b.winCC) + '%') + '</td></tr>').join('') : '';
+      const detail = '<div class="ddx-sub"><h5>② 单因子分档明细 ' + picker + '</h5><div class="tbl-wrap ddx-tbl"><table><thead><tr>' +
+        '<th class="left">' + E(cur ? cur.label : '分档') + '</th><th>样本</th><th>次日涨停率</th><th>lift</th><th>开→收</th><th>收→收</th><th>上涨占比</th>' +
+        '</tr></thead><tbody>' + detailRows + '</tbody></table></div></div>';
+
+      const strataRows = (r.strataTable || []).map(s => '<tr><td class="left">' + E(s.label) + '</td><td>' + s.n + '</td>' +
+        '<td class="' + (s.lift > 1 ? 'up' : 'down') + '">' + (s.n < 8 || s.limitRate === null ? '—' : s.limitRate + '%') + '</td><td>' + fmt(s.lift) + '×</td>' +
+        '<td>' + (s.n < 8 ? '—' : fmt(s.retOC) + '%') + '</td><td>' + (s.n < 8 ? '—' : fmt(s.retCC) + '%') + '</td></tr>').join('');
+      const strataBlock = '<div class="ddx-sub"><h5>③ 卡片概率依据：交叉分层实际回测（DDX档 × 换手档）</h5>' +
+        '<div class="small muted" style="margin:2px 0 6px">卡片的「次日涨停率」直接取该股所在分档的真实历史涨停率（样本≥20），不足则退到同 DDX 档 / 全样本；本表即全部档位的实测结果。</div>' +
+        '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">分档</th><th>样本</th><th>次日涨停率</th><th>相对基准lift</th><th>开→收</th><th>收→收</th></tr></thead><tbody>' + strataRows + '</tbody></table></div></div>';
+
+      const calRows = (cal.buckets || []).map(b => {
+        const diff = (b.n && b.avgExpected !== null && b.actualRate !== null) ? (b.actualRate - b.avgExpected) : null;
+        return '<tr><td>' + E(b.label) + '</td><td>' + b.n + '</td><td>' + (b.avgExpected === null ? '—' : fmt(b.avgExpected) + '%') + '</td><td class="up">' + (b.actualRate === null ? '—' : fmt(b.actualRate) + '%') + '</td>' +
+          '<td class="' + (diff > 0 ? 'up' : (diff < 0 ? 'down' : '')) + '">' + (diff === null ? '—' : (diff > 0 ? '+' : '') + diff.toFixed(1)) + '</td></tr>';
+      }).join('');
+      const calBlock = '<div class="ddx-sub"><h5>④ 概率校准：walk-forward 预期 vs 实际（' + E(cal.n) + ' 条）</h5>' +
+        '<div class="small muted" style="margin:2px 0 6px">' + E(cal.note || '') + ' 平均预期 ' + fmt(cal.avgExpected) + '% / 实际 ' + fmt(cal.actualRate) + '%，Brier ' + fmt(cal.brier) + '。</div>' +
+        '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">预期概率档</th><th>样本</th><th>平均预期</th><th>实际涨停率</th><th>偏差(实际−预期)</th></tr></thead><tbody>' + calRows + '</tbody></table></div></div>';
+
+      body = rankTable + detail + strataBlock + calBlock;
+    }
+    return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>因子探索 · 是否有更好的方法或因子</h4>' +
+      '<button class="btn btn-ghost btn-sm" id="ddxFactorToggle">' + (open ? '收起明细' : '展开明细') + '</button></div>' +
+      kpis + concl + comboHtml + splitNote + body + '</div>';
+  }
   function ddxFilterSignature(f) {
     const x = f || collectFilters();
     return [x.board || '全部', x.capMin || '', x.capMax || '', S.ddxOpts.board || '全部'].join('|');
@@ -3833,8 +3911,11 @@
   const DDX_SAMPLE_PAGE = 80;
   function ddxSampleKey() { return ddxQueryParams().toString(); }
   function ddxSampleRow(s) {
-    return '<tr><td>' + E(s.date) + '</td><td class="left"><span class="stock-link" data-stock-code="' + E(s.code) + '">' + E(s.name) + '</span> <span class="em-code">' + E(s.code) + '</span></td>' +
+    const exp = (s.expected === null || s.expected === undefined) ? '—' : E(s.expected) + '%';
+    return '<tr><td>' + E(s.date) + '</td><td class="left"><span class="stock-link" data-stock-code="' + E(s.code) + '">' + E(s.name) + '</span> <span class="em-code">' + E(s.code) + '</span>' +
+      (s.comboHit ? ' <span class="ddx-hit" title="命中样本外更优组合">★</span>' : '') + '</td>' +
       '<td>' + E(s.ddx) + '</td><td>' + E(s.body) + '%</td><td>' + E(s.turnover) + '%</td><td class="up">' + E(s.pct) + '%</td>' +
+      '<td class="ddx-exp">' + exp + '</td>' +
       '<td>' + (s.pending ? '<span class="muted">待验证</span>' : (s.next && s.next.limitUp ? '<b class="up">涨停</b>' : '<span class="down">' + E(s.next && s.next.pct) + '%</span>')) + '</td>' +
       '<td class="' + (s.next && s.next.retOC > 0 ? 'up' : 'down') + '">' + (s.pending || !s.next ? '—' : E(s.next.retOC) + '%') + '</td>' +
       '<td class="' + (s.next && s.next.retCC > 0 ? 'up' : 'down') + '">' + (s.pending || !s.next ? '—' : E(s.next.retCC) + '%') + '</td></tr>';
@@ -3913,28 +3994,38 @@
     if (o.popOnly) list = list.filter(x => x.popTop500);
     const rankOf = x => Number(x.popRank) > 0 ? Number(x.popRank) : Infinity;
     const byPop = o.sort === 'pop' && Number(m.popularityCount) > 0;
-    list.sort((a, b) => byPop ? (rankOf(a) - rankOf(b) || (b.ddx - a.ddx)) : ((b.ddx - a.ddx) || (b.turnover - a.turnover)));
+    list.sort((a, b) => {
+      if (o.sort === 'combo') return (Number(!!b.comboHit) - Number(!!a.comboHit)) || ((Number(b.prob) || 0) - (Number(a.prob) || 0)) || (b.ddx - a.ddx);
+      if (o.sort === 'prob') return ((Number(b.prob) || 0) - (Number(a.prob) || 0)) || (b.ddx - a.ddx);
+      return byPop ? (rankOf(a) - rankOf(b) || (b.ddx - a.ddx)) : ((b.ddx - a.ddx) || (b.turnover - a.turnover));
+    });
     const listCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最新信号股（' + E(r.latestDate || '') + ' · ' + list.length + ' 只）</h4>' +
       '<span class="small muted"><label>人气门槛 </label><select class="sel sel-sm" id="ddxPopOnly"><option value="1"' + (o.popOnly ? ' selected' : '') + '>仅前500</option><option value="0"' + (!o.popOnly ? ' selected' : '') + '>不限</option></select>' +
-      ' <label>排序 </label><select class="sel sel-sm" id="ddxSort"><option value="pop"' + (o.sort === 'pop' ? ' selected' : '') + '>股吧人气</option><option value="ddx"' + (o.sort === 'ddx' ? ' selected' : '') + '>DDX</option></select>' +
-      ' · 概率=历史同口径次日涨停率</span></div>' +
+      ' <label>排序 </label><select class="sel sel-sm" id="ddxSort"><option value="pop"' + (o.sort === 'pop' ? ' selected' : '') + '>股吧人气</option><option value="ddx"' + (o.sort === 'ddx' ? ' selected' : '') + '>DDX</option><option value="prob"' + (o.sort === 'prob' ? ' selected' : '') + '>实际回测概率</option><option value="combo"' + (o.sort === 'combo' ? ' selected' : '') + '>更优组合优先</option></select>' +
+      ' · 概率=该股所属分档的真实回测涨停率</span></div>' +
       '<div class="small muted" style="margin:2px 0 8px">' + E(m.popularityNote || '') + '</div>' +
       '<div class="sr-list">' + (list.length ? list.map(x => '<div class="pb-item" data-code="' + E(x.code) + '">' +
         '<div class="pb-item-top"><span class="stock-link" data-stock-code="' + E(x.code) + '"><b>' + E(x.name) + '</b> <span class="em-code">' + E(x.code) + '</span></span>' +
         '<span class="tag blue">DDX ' + E(x.ddx) + '</span><span class="tag">实体 ' + E(x.body) + '%</span><span class="tag">换手 ' + E(x.turnover) + '%</span>' +
         (x.popTop500 ? '<span class="tag blue">人气 #' + E(x.popRank) + '</span>' : (x.popRank ? '<span class="tag">人气 #' + E(x.popRank) + '</span>' : '')) +
         '<span class="sr-spacer"></span><span class="sr-prob">次日涨停率 <b>' + (x.prob === null ? '—' : E(x.prob) + '%') + '</b></span></div>' +
+        '<div class="ddx-evidence">' +
+          '<span class="ddx-prob-basis">依据 ' + E(x.probBasis || '全历史样本') + '</span>' +
+          (x.histN > 0 ? '<span class="ddx-hist">本股历史 <b>' + E(x.histN) + '</b> 次信号 / 次日涨停 <b>' + E(x.histLimitUp) + '</b> 次（' + E(x.histRate === null ? '—' : x.histRate) + '%）· 收→收均 ' + E(x.histRetCC === null ? '—' : x.histRetCC) + '%</span>' : '<span class="ddx-hist muted">本股无历史同类信号</span>') +
+          (x.comboHit ? '<span class="tag purple" title="命中样本外验证的更优组合">★ 命中更优组合</span>' : '') +
+          (x.actual ? '<span class="tag ' + (x.actual.limitUp ? 'blue' : '') + '">已验证 ' + (x.actual.limitUp ? '次日涨停' : '次日 ' + E(x.actual.pct) + '%') + ' · 开→收 ' + E(x.actual.retOC) + '% · 当时预期 ' + E(x.actual.expected === null ? '—' : x.actual.expected) + '%</span>' : '<span class="ddx-pending">待验证（尚无次日数据）</span>') +
+        '</div>' +
         '<div class="pb-item-meta"><span>收盘 ' + E(x.close) + '</span><span>当日 ' + E(x.pct) + '%</span><span>主力净额 <b class="' + (Number(x.main) >= 0 ? 'up' : 'down') + '">' + E(x.mainYi) + '亿</b></span><span>流通市值 ' + E(x.floatCap) + '亿</span><span>预期开→收 ' + E(x.expOC) + '%</span></div>' +
         '<div class="ddx-lines"><span>DDX <b>' + E(x.ddx) + '</b></span><span>DDX1(60日平滑) <b class="' + (Number(x.ddx1) >= 0 ? 'up' : 'down') + '">' + (x.ddx1 === null || x.ddx1 === undefined ? '—' : E(x.ddx1)) + '</b></span><span>DDX2(5日均) <b class="' + (Number(x.ddx2) >= 0 ? 'up' : 'down') + '">' + (x.ddx2 === null || x.ddx2 === undefined ? '—' : E(x.ddx2)) + '</b></span><span>DDX3(10日均) <b class="' + (Number(x.ddx3) >= 0 ? 'up' : 'down') + '">' + (x.ddx3 === null || x.ddx3 === undefined ? '—' : E(x.ddx3)) + '</b></span></div>' +
         '<div class="small muted" style="margin-top:5px">' + E((x.basis || []).join(' · ')) + '</div></div>').join('') : '<div class="empty">当前人气门槛下无信号，切「不限」查看全部</div>') + '</div></div>';
 
-    const sampleCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最近信号样本（含次日结果）</h4><span class="small muted" id="ddxSampleCount">载入中…</span></div>' +
-      '<div class="small muted" style="margin:2px 0 8px">pending=最新信号日尚无次日数据；按信号日由近到远排列，向下滚动查看更早记录</div>' +
-      '<div class="tbl-wrap sr-samples-wrap" id="ddxSamplesScroll"><table><thead><tr><th>信号日</th><th class="left">个股</th><th>DDX</th><th>实体</th><th>换手</th><th>当日</th><th>次日涨停</th><th>开→收</th><th>收→收</th></tr></thead><tbody id="ddxSamplesBody"></tbody></table></div>' +
+    const sampleCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>最近信号样本（预期 vs 实际）</h4><span class="small muted" id="ddxSampleCount">载入中…</span></div>' +
+      '<div class="small muted" style="margin:2px 0 8px">预期概率＝walk-forward（只用该信号日之前的样本估得）；★＝命中样本外更优组合；pending=最新信号日尚无次日数据。按信号日由近到远排列，可对照「预期 / 实际」。</div>' +
+      '<div class="tbl-wrap sr-samples-wrap" id="ddxSamplesScroll"><table><thead><tr><th>信号日</th><th class="left">个股</th><th>DDX</th><th>实体</th><th>换手</th><th>当日</th><th>预期概率</th><th>次日实际</th><th>开→收</th><th>收→收</th></tr></thead><tbody id="ddxSamplesBody"></tbody></table></div>' +
       '<div class="small muted sr-sample-hint" id="ddxSampleHint">向下滚动可继续查看更早的历史信号</div>' +
       '<button class="btn btn-ghost btn-sm" id="ddxSampleMore" style="display:none;margin-top:8px">加载更早的样本</button></div>';
 
-    $('pane-ddx').innerHTML = head + kpis + tiers + listCard + sampleCard + ddxMethodCard() +
+    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + listCard + sampleCard + ddxMethodCard() +
       '<div class="disclaimer" style="margin-top:14px"><strong>免责声明</strong>：' + E(m.disclaimer || '') + '</div>';
     // 回填控件值（render 会重建 DOM，必须每次设置）
     setSel('ddxScan', o.scan); setSel('ddxWindow', o.window); setSel('ddxDdxMin', o.ddxMin);
@@ -3951,6 +4042,8 @@
     $('ddxPopOnly').onchange = e => { S.ddxOpts.popOnly = e.target.value === '1'; renderDdxFirstRed(); };
     $('ddxSort').onchange = e => { S.ddxOpts.sort = e.target.value; renderDdxFirstRed(); };
     const mt = $('ddxMethodToggle'); if (mt) mt.onclick = () => { S.ddxMethodOpen = !S.ddxMethodOpen; renderDdxFirstRed(); };
+    const ft = $('ddxFactorToggle'); if (ft) ft.onclick = () => { S.ddxFactorOpen = !S.ddxFactorOpen; renderDdxFirstRed(); };
+    const fp = $('ddxFactorPick'); if (fp) fp.onchange = e => { S.ddxFactorKey = e.target.value; renderDdxFirstRed(); };
     bindDdxSamples();
     renderDdxSampleRows();
     if (!S.ddxSamples.rows.length) loadDdxSamples(true);

@@ -1282,6 +1282,13 @@ async function getDdxFirstRed(query, force) {
         ddx: s.ddx, ddx1: s.ddx1 ?? null, ddx2: s.ddx2 ?? null, ddx3: s.ddx3 ?? null,
         body: s.body, turnover: s.turnover, pct: s.pct, main: s.main,
         pending: !!s.pending,
+        // 结合实盘回测标记：walk-forward 预期概率 / 是否命中样本外更优组合 / 组合关键因子
+        expected: Number.isFinite(Number(s.expected)) ? +Number(s.expected).toFixed(1) : null,
+        comboHit: !!s.comboHit,
+        factors: {
+          zt20: (s.factors || {}).zt20 ?? null, amp: (s.factors || {}).amp ?? null,
+          pos60: (s.factors || {}).pos60 ?? null, outStreak: (s.factors || {}).outStreak ?? null
+        },
         next: s.next ? { limitUp: !!s.next.limitUp, pct: s.next.pct, retOC: s.next.retOC, retCC: s.next.retCC } : null
       }));
       result.samples = allSamples.slice(0, 120);

@@ -1094,5 +1094,27 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .ddx-lines>span b{font-size:11.5px;color:var(--ink);margin-left:2px}
 .ddx-lines>span b.up{color:var(--up)}
 .ddx-lines>span b.down{color:var(--down)}
+/* ── DDX 实际回测标记 + 因子探索 ── */
+.ddx-evidence{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;line-height:1.6}
+.ddx-evidence .tag{padding:1px 7px;font-size:10px}
+.ddx-prob-basis{color:var(--blue);background:var(--blue-bg);border:1px solid #cfe0f8;border-radius:6px;padding:2px 7px}
+.ddx-hist{color:var(--ink2);background:#f8fafc;border:1px solid var(--line2);border-radius:6px;padding:2px 7px}
+.ddx-hist b{color:var(--ink);font-size:11px}
+.ddx-pending{color:var(--muted);font-size:10.5px}
+.ddx-concl{margin-top:10px;background:var(--blue-bg);border:1px solid #cfe0f8;border-left:3px solid var(--blue);border-radius:8px;padding:9px 11px;font-size:11.5px;color:var(--ink);line-height:1.75}
+.ddx-combo{margin-top:8px;font-size:11.5px;color:var(--ink2);line-height:1.9}
+.ddx-combo .tag{padding:2px 8px;font-size:10.5px}
+.ddx-combo b.up{font-size:12.5px}
+.ddx-sub{margin-top:14px}
+.ddx-sub h5{font-size:12px;color:var(--ink);margin:0 0 7px;padding-left:8px;border-left:3px solid var(--blue);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ddx-sub h5 label{font-weight:400;font-size:10.5px;color:var(--muted)}
+.ddx-tbl{max-height:360px;overflow:auto;border:1px solid var(--line2);border-radius:8px}
+.ddx-tbl table{font-size:11px;white-space:nowrap}
+.ddx-tbl th,.ddx-tbl td{padding:5px 9px}
+.ddx-tbl th{position:sticky;top:0;background:#fbfcfe;z-index:1}
+.ddx-robust{background:#f4fbf7}
+.ddx-best{background:#fff8ec}
+.ddx-hit{color:var(--purple);font-weight:700;cursor:help}
+.ddx-exp{color:var(--blue);font-weight:600}
 @media(max-width:1100px){.sr-kpis{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:680px){.sr-kpis{grid-template-columns:repeat(2,1fr)}}
