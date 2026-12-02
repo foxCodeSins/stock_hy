@@ -5215,19 +5215,41 @@
     return a.join('');
   }
 
-  /** 资金流柱状图：主力净流入（超大单+大单），红涨绿跌，与K线同一时间窗对齐 */
-  function smFundSvg(fundRows, view, period) {
+  /** 资金流柱状图：主力净流入（超大单+大单），红涨绿跌。
+   *  与K线共享同一可见窗口：按日期把资金行映射到 K线可见 bar，柱数与K线一一对应，
+   *  缩放 / 平移时由 smRedrawKline 同步重绘，不会出现「K线变了资金不动」。 */
+  function smFundSvg(fundRows, period, bars, view) {
     const rows = fundRows || [];
     if (rows.length < 3) return '<div class="empty">资金流数据不足，无法绘制</div>';
     const W = 1110, H = 118, L = 62, R = 24, PT = 20, PB = 100;
     const PW = W - L - R;
-    // 与K线共享可见窗口：资金日线通常比K线多，用日期对齐取最后 N 根
-    const count = Math.max(10, Math.min(view && view.count ? view.count : 60, rows.length));
-    const vis = rows.slice(-count);
-    const n = vis.length, cw = PW / n, bw = Math.max(1.4, Math.min(16, cw * 0.6));
-    const vals = vis.map(x => Number(x.main) || 0);
+    const allBars = bars || [];
+    // 周K：资金行带 week 字段（服务端按自然周聚合），K线 bar 是周内交易日；
+    // 用与服务端 weeklyFund 相同的周序号算法归一，否则 11-20(五) 对不上 11-16(一)。
+    const weekKeyOf = s => {
+      const d = new Date(String(s || '').slice(0, 10).replace(/-/g, '/'));
+      if (isNaN(d.getTime())) return null;
+      const day = d.getDay(), diff = (day === 0 ? -6 : 1 - day);
+      return new Date(d.getTime() + diff * 86400000).toISOString().slice(0, 10);
+    };
+    const key = x => period === 'week'
+      ? ((x && x.week ? String(x.week).slice(0, 10) : weekKeyOf(x && x.date)) || '')
+      : String((x && x.date) || '').slice(0, 10);
+    const v = view || {};
+    // 可见K线窗口；资金日线可能少于K线（如 120 vs 160），早期无资金数据的日期留空、不伪造
+    const visBars = allBars.length && v.count
+      ? allBars.slice(Math.max(0, v.start || 0), Math.max(0, v.start || 0) + v.count)
+      : allBars.slice(-60);
+    const byDate = new Map();
+    rows.forEach(x => { const k = key(x); if (k) byDate.set(k, x); });
+    let vis = visBars.length ? visBars.map(b => byDate.get(key(b)) || null) : [];
+    // 资金样本只覆盖近期，平移到更早区间时如实提示，不能悄悄退回最后 N 根冒充对齐
+    if (visBars.length && !vis.some(Boolean)) return '<div class="empty">该区间暂无公开资金流数据</div>';
+    if (!vis.length) vis = rows.slice(-60);
+    const n = Math.max(1, vis.length), cw = PW / n, bw = Math.max(1.4, Math.min(16, cw * 0.6));
+    const vals = vis.map(x => (x && Number(x.main)) || 0);
     const mx = Math.max(1, ...vals.map(Math.abs));
-    const Y = v => (PT + PB) / 2 - v / mx * ((PB - PT) / 2);
+    const Y = z => (PT + PB) / 2 - z / mx * ((PB - PT) / 2);
     const a = ['<svg viewBox="0 0 ' + W + ' ' + H + '" class="sm-fund-svg" preserveAspectRatio="none">'];
     a.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>');
     a.push('<line x1="' + L + '" y1="' + Y(0).toFixed(1) + '" x2="' + (W - R) + '" y2="' + Y(0).toFixed(1) + '" stroke="#dbe3ec"/>');
@@ -5235,11 +5257,12 @@
     a.push('<text x="6" y="' + (Y(-mx) + 4).toFixed(1) + '" font-size="10" fill="#8593a3">-' + (mx / 1e8).toFixed(2) + '亿</text>');
     a.push('<text x="' + L + '" y="12" font-size="10.5" fill="#6d4bd6">主力净流入（超大单+大单）· ' + E(period === 'week' ? '周' : '日') + '</text>');
     vis.forEach((x, i) => {
-      const v = vals[i], y = Y(v), cx = L + cw * (i + 0.5);
-      const color = v >= 0 ? '#d92b2b' : '#0f9960';
+      if (!x) return; // 该交易日无公开资金流数据，留空，不画假柱
+      const z = vals[i], y = Y(z), cx = L + cw * (i + 0.5);
+      const color = z >= 0 ? '#d92b2b' : '#0f9960';
       a.push('<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + Math.min(y, Y(0)).toFixed(1) + '" width="' + bw.toFixed(1) +
         '" height="' + Math.max(1, Math.abs(Y(0) - y)).toFixed(1) + '" fill="' + color + '" opacity=".82"><title>' +
-        E(x.date) + ' 主力净额 ' + (v / 1e8).toFixed(2) + ' 亿 · 占比 ' + N(x.mainPct) + '% · 收盘 ' + N(x.close) + '</title></rect>');
+        E(x.date) + ' 主力净额 ' + (z / 1e8).toFixed(2) + ' 亿 · 占比 ' + N(x.mainPct) + '% · 收盘 ' + N(x.close) + '</title></rect>');
     });
     a.push('</svg>');
     return a.join('');
@@ -5451,8 +5474,8 @@
         '</div>' +
         (j.fund && j.fund[per] && j.fund[per].rows && j.fund[per].rows.length
           ? '<div class="sm-fund-block"><div class="sm-block-head"><h4>主力资金流向</h4>' +
-            '<span class="small muted">' + E(j.fund.source || j.fund[per].source || '东方财富资金流') + ' · 红=净流入 / 绿=净流出</span></div>' +
-            smFundSvg(j.fund[per].rows, S.chart.view, per) + '</div>'
+            '<span class="small muted">' + E(j.fund.source || j.fund[per].source || '东方财富资金流') + ' · 红=净流入 / 绿=净流出 · 与K线同步缩放平移</span></div>' +
+            '<div class="sm-fund-chart" id="smFundChart">' + smFundSvg(j.fund[per].rows, per, bars, S.chart.view) + '</div></div>'
           : '') +
         '<div class="sm-k-hint">滚轮缩放 · 按住拖动平移 · 移动鼠标看某日数据 · 单击锁定 / 双击重置</div></div>' +
         '<div class="sm-chart-block sm-chip-block"><div class="sm-block-head"><h4>筹码峰分布</h4>' +
@@ -5733,6 +5756,10 @@
       const oldChip = cbody && cbody.querySelector('svg.sm-chip');
       if (oldChip) oldChip.outerHTML = smChipSvg(chip, range);
     }
+    // 主力资金柱同步重绘：与K线共用同一个可见窗口，按日期对齐，缩放/平移不再脱节
+    const fundBox = $('smFundChart');
+    const fundRows = j.fund && j.fund[per] && j.fund[per].rows;
+    if (fundBox && fundRows && fundRows.length >= 3) fundBox.innerHTML = smFundSvg(fundRows, per, bars, S.chart.view);
     smUpdateViewInfo();
     // 恢复锁定态
     const g = S.chart.geom;
