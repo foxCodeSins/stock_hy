@@ -1133,3 +1133,9 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .st-cell-neg{background:#f0fbf4;color:var(--down);font-weight:600}
 @media(max-width:1100px){.sr-kpis{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:680px){.sr-kpis{grid-template-columns:repeat(2,1fr)}}
+/* 连板接力回测卡片 */
+.lb-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.lb-warn{margin-top:9px;background:#fff7ed;border:1px solid #f6d9b0;border-left:3px solid #e8a33d;border-radius:8px;padding:9px 11px;font-size:11.5px;line-height:1.75;color:var(--ink)}
+.lb-warn-tag{background:#fff3e0;border-color:#f0c48a;color:#a8641a}
+.lb-board-row{background:#fff7ed}
+@media(max-width:1100px){.lb-kpis{grid-template-columns:repeat(2,1fr)}}

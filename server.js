@@ -1486,6 +1486,88 @@ async function getDdxShortTerm(query) {
   return value;
 }
 
+/** 连板接力回测：长周期涨停池 + 涨停股日K/东财日线资金，独立缓存与 force 重算。 */
+const lbCache = new Map();
+async function getLianbanBacktest(query) {
+  const days = Math.max(15, Math.min(90, Number(query.days) || 60));
+  const scan = Math.max(200, Math.min(2000, Number(query.scan) || 1000));
+  const feeRaw = query.fee === undefined || query.fee === '' ? '' : String(query.fee);
+  const cacheKey = days + '|' + scan + '|' + feeRaw;
+  const hit = lbCache.get(cacheKey);
+  if (hit && query.force !== '1' && Date.now() - hit.at < 600000) return hit.value;
+  const t0 = Date.now();
+  const hist = await ds.getLongPoolHistory(days);
+  if (!hist || !(hist.dates || []).length) return { ok: false, error: '涨停池历史暂不可用' };
+  const freq = new Map(), meta = new Map();
+  let poolRows = 0;
+  (hist.dates || []).forEach(d => ((((hist.byDate || {})[d.date] || {}).zt) || []).forEach(r => {
+    if (!r || !r.code) return;
+    poolRows++;
+    freq.set(r.code, (freq.get(r.code) || 0) + 1);
+    if (!meta.has(r.code)) meta.set(r.code, r);
+  }));
+  let codes = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, scan).map(x => x[0]);
+  const latestDate = String((hist.dates[0] || {}).date || '');
+  const set = new Set(codes);
+  ((((hist.byDate || {})[latestDate] || {}).zt) || []).forEach(r => { if (r && r.code) set.add(r.code); });
+  codes = [...set];
+  // 复用 DDX 首红缓存里已拉过的全市场日K/资金，只补拉历史涨停池里没覆盖的个股
+  const reuse = new Map();
+  ddxCache.values.forEach(e => {
+    if (e && e.value && Array.isArray(e.value.inputs)) e.value.inputs.forEach(x => { if (!reuse.has(x.code)) reuse.set(x.code, x); });
+  });
+  const missing = codes.filter(c => !reuse.has(c));
+  const idx = new Map(missing.map((c, i) => [c, i]));
+  const kdata = await limitedMap(missing, 16, c => ds.getKlineData(c, 130).catch(() => null));
+  const fdata = await limitedMap(missing, 16, c => ds.getFundHistory(c, 100).catch(() => null));
+  const fundSources = new Map();
+  let noKline = 0, noFund = 0, nonEmFund = 0, reused = 0;
+  const inputs = [];
+  codes.forEach(code => {
+    const m = meta.get(code) || {}, r = reuse.get(code);
+    let kd, fd;
+    if (r) {
+      kd = { rows: r.klines };
+      fd = { rows: r.fund, em: true, source: '东方财富日线资金流(缓存复用)' };
+      reused++;
+    } else {
+      const i = idx.get(code);
+      kd = kdata[i]; fd = fdata[i];
+    }
+    if (!kd || !kd.rows || kd.rows.length < 30) { noKline++; return; }
+    if (!fd || !fd.rows || fd.rows.length < 8) { noFund++; return; }
+    if (!isEmFundHistory(fd)) { nonEmFund++; return; }
+    const src = String(fd.source || '东方财富');
+    fundSources.set(src, (fundSources.get(src) || 0) + 1);
+    inputs.push({
+      code, name: m.name || (r && r.name) || code, board: m.board || (r && r.board) || ds.boardOf(code),
+      industry: m.industry || (r && r.industry) || '',
+      floatCap: Number(m.floatCap) || Number(r && r.floatCap) || null,
+      klines: kd.rows, fund: fd.rows
+    });
+  });
+  const srcList = [...fundSources.entries()].sort((a, b) => b[1] - a[1]).map(([source, n]) => ({ source, n }));
+  const result = an.lianbanBacktest(hist, inputs, {
+    days, fee: feeRaw === '' ? undefined : Number(feeRaw),
+    poolSource: hist.source,
+    fundSource: srcList.map(x => x.source + ' ' + x.n + ' 只').join(' / ') || null,
+    klineSource: '腾讯证券前复权日K（130 日，失败降级新浪不复权）'
+  });
+  const value = {
+    ok: true,
+    meta: {
+      days, scan, poolSource: hist.source, poolNote: hist.note, poolDays: (hist.dates || []).length, poolRows,
+      uniqueCodes: freq.size, usedCodes: inputs.length, reused, fetched: missing.length,
+      noKline, noFund, nonEmFund, fundSources: srcList, elapsedMs: Date.now() - t0,
+      asOf: result.asOf, disclaimer: DISCLAIMER
+    },
+    result
+  };
+  lbCache.set(cacheKey, { at: Date.now(), value });
+  while (lbCache.size > 8) lbCache.delete(lbCache.keys().next().value);
+  return value;
+}
+
 async function getBacktest(query, force) {
   const key = JSON.stringify({
     window: query.window || '', days: query.days || '',
@@ -2319,6 +2401,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/ddx-first-red/samples') return sendJson(res, await getDdxFirstRedSamples(q));
     if (u.pathname === '/api/ddx-short-term') return sendJson(res, await getDdxShortTerm(q));
+    if (u.pathname === '/api/lianban-backtest') return sendJson(res, await getLianbanBacktest(q));
     if (u.pathname === '/api/backtest') return sendJson(res, await getBacktest(q, q.force === '1'));
     if (u.pathname === '/api/dragon') return sendJson(res, await getDragon(q, q.force === '1'));
     if (u.pathname === '/api/dragon/edge-stats') {

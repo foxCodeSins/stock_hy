@@ -196,6 +196,8 @@
     ddxComboOpen: true, ddxComboSort: 'adj', ddxComboVerifiedOnly: false,
     ddxSt: null, ddxStLoading: false, ddxStError: '', ddxStOpen: true, ddxStMethodOpen: false,
     ddxStGroup: 'combo', ddxStHold: 'c3', ddxStMetric: 'avgRet', ddxStPool: 'firstRed',
+    lb: null, lbLoading: false, lbError: '', lbOpen: true, lbMethodOpen: false,
+    lbGroup: 'height', lbHold: 'c2', lbMetric: 'avgRet', lbPickView: 'best', lbDays: 60, lbScan: 1000,
     ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
@@ -4106,6 +4108,175 @@
       '<button class="btn btn-ghost btn-sm" id="ddxStToggle">' + (S.ddxStOpen ? '收起明细' : '展开明细') + '</button></div>' +
       kpis + bestHtml + concl + err + body + '</div>';
   }
+  /* ── 连板接力回测：涨停股样本池 × 连板高度/DDX/封单 × 次日买点（含打板） ── */
+  async function loadLianban(force) {
+    if (S.lbLoading) return;
+    S.lbLoading = true; S.lbError = '';
+    const q = new URLSearchParams();
+    q.set('days', S.lbDays); q.set('scan', S.lbScan);
+    if (force) q.set('force', '1');
+    try {
+      const resp = await fetch('/api/lianban-backtest?' + q.toString(), { cache: 'no-store' });
+      const j = await resp.json();
+      if (!resp.ok || !j.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      S.lb = j;
+    } catch (e) { S.lbError = e.message; }
+    finally { S.lbLoading = false; renderDdxFirstRed(); }
+  }
+  function lianbanCard() {
+    const title = '连板接力 · 买入时机回测（做连板：晋级率 / 盈利概率 / 盈亏比）';
+    if (S.lbLoading && !S.lb) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4></div>' +
+        '<div class="small muted">正在拉取涨停池历史与涨停股日K/资金，回测数百个「选股分档 × 次日买点 × 卖出时点」组合，约需 20~60 秒…</div></div>';
+    }
+    if (!S.lb || !S.lb.result) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4>' +
+        '<button class="btn btn-ghost btn-sm" id="lbRetry">重新回测</button></div>' +
+        '<div class="small muted">' + E(S.lbError || '尚未加载') + '</div></div>';
+    }
+    const r = S.lb.result, m = S.lb.meta || {};
+    const group = S.lbGroup || 'height', hold = S.lbHold || 'c2', metric = S.lbMetric || 'avgRet';
+    const groupOpts = [['height', '连板高度'], ['ddx', '信号日 DDX'], ['seal', '封单强度'], ['combo', '组合条件']];
+    const holdOpts = (r.holds || []).map(h => [h.key, h.label]);
+    const metricOpts = [['avgRet', '平均收益'], ['winRate', '盈利概率'], ['plRatio', '盈亏比']];
+    const pickOpts = [['best', '符合最佳方法'], ['promo', '晋级率优选(封单≥3%)'], ['all', '本轮全部涨停股']];
+    const dayOpts = [['30', '近30日'], ['60', '近60日'], ['90', '近90日']];
+    const scanOpts = [['600', '600只'], ['1000', '1000只'], ['1600', '1600只']];
+    const sel = (id, opts, cur) => '<select class="sel sel-sm" id="' + id + '">' +
+      opts.map(o => '<option value="' + E(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + E(o[1]) + '</option>').join('') + '</select>';
+    const ctrl = '<label>分档 </label>' + sel('lbGroup', groupOpts, group) +
+      ' <label>持有 </label>' + sel('lbHold', holdOpts, hold) +
+      ' <label>指标 </label>' + sel('lbMetric', metricOpts, metric) +
+      ' <label>清单 </label>' + sel('lbPickView', pickOpts, S.lbPickView) +
+      ' <label>窗口 </label>' + sel('lbDays', dayOpts, S.lbDays) +
+      ' <label>候选 </label>' + sel('lbScan', scanOpts, S.lbScan);
+    const kpi = (label, val, c) => '<div class="pb-kpi"><span>' + label + '</span><b class="' + (c || '') + '">' + (val === null || val === undefined ? '—' : val) + '</b></div>';
+    const promoAll = (r.promotion || []).find(x => x.key === 'h_all') || {};
+    const boardRow = (r.byGap || []).find(x => x.gap === 'board') || {};
+    const b = r.best || {}, t = b.train || {}, o = b.oos || {};
+    const sgn = v => (Number(v) > 0 ? '+' : '') + (v === null || v === undefined ? '—' : v);
+    const kpis = '<div class="lb-kpis" style="margin-top:10px">' +
+      kpi('信号 / 可验证', E(r.signalCount) + ' / ' + E(r.verifiedSignals)) +
+      kpi('训练 / 样本外', E(r.trainN) + ' / ' + E(r.oosN)) +
+      kpi('组合总数', E((r.grid || []).length)) +
+      kpi('全市场晋级率', E(promoAll.promotionRate) + '%') +
+      kpi('最佳样本外平均', sgn(o.avgRet) + '%', Number(o.avgRet) > 0 ? 'up' : 'down') +
+      kpi('样本外盈利概率', (o.winRate === null || o.winRate === undefined ? '—' : E(o.winRate) + '%')) +
+      kpi('样本外盈亏比', E(o.plRatio)) +
+      kpi('打板买平均收益', sgn(boardRow.avgRet) + '%', Number(boardRow.avgRet) > 0 ? 'up' : 'down') + '</div>';
+    const bestHtml = b.tierLabel
+      ? '<div class="st-best"><b>★ 最佳连板方法（训练段选参、样本外验证）</b> ' +
+        '<span class="tag ' + (Number(o.avgRet) > 0 ? 'blue' : '') + '">' + E(r.verdict || '—') + '</span>' +
+        (r.smallSample ? ' <span class="tag lb-warn-tag">小样本 / 高位股，谨慎</span>' : '') + '<br>' +
+        '<span class="tag purple">选股 ' + E(b.tierLabel) + '</span> <span class="muted">+</span> ' +
+        '<span class="tag blue">买点 次日 ' + E(b.gapLabel) + '</span> <span class="muted">+</span> ' +
+        '<span class="tag">卖出 ' + E(b.holdLabel) + '</span><br>' +
+        '全样本成交 <b>' + E(b.n) + '</b> 笔（成交率 ' + E(b.fillRate) + '%）：盈利概率 <b class="up">' + E(b.winRate) + '%</b>，' +
+        '平均收益 <b class="' + (Number(b.avgRet) > 0 ? 'up' : 'down') + '">' + E(b.avgRet) + '%</b>，盈亏比 <b>' + E(b.plRatio) + '</b>；' +
+        '训练 ' + E(t.avgRet) + '% → 样本外 <b class="' + (Number(o.avgRet) > 0 ? 'up' : 'down') + '">' + E(o.avgRet) + '%</b>，' +
+        '样本外盈利概率 ' + E(o.winRate) + '%、盈亏比 ' + E(o.plRatio) + '。' +
+        (r.bestFamily ? '<br>所属稳健族：<b>' + E(r.bestFamily.label) + '</b>，' + E(r.bestFamily.combos) + ' 个组合、信号 ' +
+          E(r.bestFamily.signals) + ' 条，训练段收益中位数 ' + E(r.bestFamily.medianTrain) + '% / 样本外中位数 ' + E(r.bestFamily.medianOos) + '%。' : '') +
+        '</div>'
+      : '<div class="st-best muted">有效成交样本不足，暂未选出最佳组合。</div>';
+    const boardWarn = r.boardVerdict
+      ? '<div class="lb-warn"><b>关于「打板」的结论</b>：' + E(r.boardVerdict) + '</div>' : '';
+    const concl = '<div class="ddx-concl">' + E(r.conclusion || '') + '</div>';
+    const err = S.lbError ? '<div class="small down" style="margin-top:6px">重算失败：' + E(S.lbError) + '（下方为上次结果）</div>' : '';
+
+    const promoRows = (r.promotionTop || []).map((x, i) => '<tr><td>' + (i + 1) + '</td>' +
+      '<td class="left">' + E(x.label) + '</td><td>' + E(x.n) + '</td>' +
+      '<td><b class="' + (Number(x.promotionRate) >= 35 ? 'up' : '') + '">' + E(x.promotionRate) + '%</b></td>' +
+      '<td>' + E(x.train.promotionRate) + '%</td><td>' + E(x.oos.promotionRate) + '%</td>' +
+      '<td>' + E(x.oneWordRate) + '%</td><td>' + E(x.avgOpenPrem) + '%</td>' +
+      '<td class="' + (Number(x.boardBuy.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.boardBuy.avgRet) + '%</td>' +
+      '<td class="' + (Number(x.openBuy.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.openBuy.avgRet) + '%</td></tr>').join('');
+    const promoHtml = '<div class="ddx-sub"><h5>① 连板晋级率排行（D+1 继续涨停，n≥40 按晋级率排序）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">「一字买不进」是 D+1 开盘即封死、全天无成交的比例：晋级率高不等于买得到。右侧两列是该分档按「打板买 / 开盘买 + D+2 开盘卖」的实际平均收益，可见晋级率高与能赚钱是两回事。</div>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th>#</th><th class="left">分档</th><th>信号</th><th>晋级率</th><th>训练</th><th>样本外</th><th>一字买不进</th><th>平均开盘溢价</th><th>打板买收益</th><th>开盘买收益</th></tr></thead><tbody>' +
+      (promoRows || '<tr><td colspan="10" class="muted">无有效分档</td></tr>') + '</tbody></table></div></div>';
+
+    const rows = (r.tiers || []).filter(x => x.group === group);
+    const gaps = r.gaps || [], grid = r.grid || [];
+    const cellOf = (tk, gk) => grid.find(x => x.tierKey === tk && x.gap === gk && x.holdKey === hold);
+    const mVal = x => (!x || x.n < 8) ? null : (metric === 'avgRet' ? x.avgRet : metric === 'winRate' ? x.winRate : x.plRatio);
+    const mUnit = metric === 'plRatio' ? '×' : '%';
+    const cellCls = v => (v === null || v === undefined) ? '' :
+      (metric === 'avgRet' ? (v > 0 ? 'st-cell-pos' : 'st-cell-neg') :
+        metric === 'winRate' ? (v >= 50 ? 'st-cell-pos' : 'st-cell-neg') : (v >= 1 ? 'st-cell-pos' : 'st-cell-neg'));
+    const heatRows = rows.map(t => '<tr><td class="left">' + E(t.label) + '</td>' + gaps.map(g => {
+      const x = cellOf(t.key, g.key), v = mVal(x);
+      const tip = x ? ('成交 ' + x.n + ' 笔 / 成交率 ' + x.fillRate + '% / 胜率 ' + x.winRate + '% / 盈亏比 ' + x.plRatio +
+        ' / 平均 ' + x.avgRet + '% / 训练 ' + x.train.avgRet + '% / 样本外 ' + x.oos.avgRet + '%') : '无成交样本';
+      return '<td class="' + cellCls(v) + '" title="' + tip + '">' + (v === null || v === undefined ? '—' : E(v) + mUnit) + '</td>';
+    }).join('') + '</tr>').join('');
+    const heat = '<div class="ddx-sub"><h5>② 热力表：' + E((groupOpts.find(x => x[0] === group) || [])[1] || '') + ' × 次日买点（' +
+      E((holdOpts.find(x => x[0] === hold) || [])[1] || '') + ' · ' + E((metricOpts.find(x => x[0] === metric) || [])[1] || '') + '）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">买点含「打板买」（按 D+1 涨停价成交）。红=优于阈值（收益&gt;0 / 胜率≥50% / 盈亏比≥1），绿=劣于阈值；悬停看成交率、训练与样本外明细，成交&lt;8 笔显示「—」。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table class="st-heat"><thead><tr><th class="left">分档</th>' +
+      gaps.map(g => '<th>' + E(g.label) + '</th>').join('') + '</tr></thead><tbody>' + heatRows + '</tbody></table></div></div>';
+
+    const statRow = (label, x, extra, hl) => '<tr' + (hl ? ' class="lb-board-row"' : '') + '><td class="left">' + E(label) + '</td><td>' + E(x.n) + '</td>' +
+      (extra ? '<td>' + E(extra) + '</td>' : '') +
+      '<td>' + (x.winRate === null || x.winRate === undefined ? '—' : E(x.winRate) + '%') + '</td>' +
+      '<td class="' + (Number(x.avgRet) > 0 ? 'up' : 'down') + '">' + (x.avgRet === null || x.avgRet === undefined ? '—' : E(x.avgRet) + '%') + '</td>' +
+      '<td>' + (x.plRatio === null || x.plRatio === undefined ? '—' : E(x.plRatio)) + '</td></tr>';
+    const mainGap = '<div class="ddx-sub"><h5>③ 「第二天怎么买」主效应（全部涨停股 + D+2 收盘卖）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">成交率＝能买到的信号占比。挂得越低单价越优但越容易买不到；打板买只在 D+1 盘中触及涨停价时成交（含炸板），且 T+1 当日不能卖出。</div>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">买点</th><th>成交</th><th>成交率</th><th>盈利概率</th><th>平均收益</th><th>盈亏比</th></tr></thead><tbody>' +
+      (r.byGap || []).map(x => statRow(x.label, x, x.fillRate === null || x.fillRate === undefined ? '—' : x.fillRate + '%', x.gap === 'board')).join('') + '</tbody></table></div></div>';
+
+    const num = v => Number.isFinite(v) ? v : -999;
+    const detail = grid.filter(x => rows.some(t => t.key === x.tierKey) && x.holdKey === hold && x.n >= 8)
+      .slice().sort((a, b2) => num(b2.oos && b2.oos.avgRet) - num(a.oos && a.oos.avgRet)).slice(0, 30);
+    const detailRows = detail.map((x, i) => '<tr' + (x === b ? ' class="ddx-rank-latest"' : '') + '><td>' + (i + 1) + '</td>' +
+      '<td class="left">' + E(x.tierLabel) + '</td><td>' + E(x.gapLabel) + '</td><td>' + x.n + '</td><td>' + E(x.fillRate) + '%</td>' +
+      '<td>' + E(x.winRate) + '%</td><td>' + E(x.plRatio) + '</td>' +
+      '<td class="' + (Number(x.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.avgRet) + '%</td>' +
+      '<td>' + E(x.train.avgRet) + '%</td>' +
+      '<td class="' + (Number(x.oos.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.oos.avgRet) + '%</td>' +
+      '<td>' + E(x.oos.winRate) + '%</td><td>' + E(x.oos.plRatio) + '</td></tr>').join('');
+    const detailHtml = '<div class="ddx-sub"><h5>④ 组合明细（当前分档 × ' + E((holdOpts.find(x => x[0] === hold) || [])[1] || '') + '，按样本外平均收益排序，前 30）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">按样本外收益排序仅供观察（含样本外信息）；可交易结论以上方「训练段选参 + 样本外检验」为准。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table><thead><tr><th>#</th><th class="left">分档</th><th>买点</th><th>成交</th><th>成交率</th><th>胜率</th><th>盈亏比</th><th>平均</th><th>训练</th><th>样本外</th><th>外胜率</th><th>外盈亏比</th></tr></thead><tbody>' +
+      (detailRows || '<tr><td colspan="12" class="muted">当前筛选下无有效组合</td></tr>') + '</tbody></table></div></div>';
+
+    const pv = S.lbPickView || 'best';
+    const allPicks = r.latestPicks || [];
+    const picks = pv === 'best' ? allPicks.filter(x => x.eligible) : pv === 'promo' ? allPicks.filter(x => x.promoHit) : allPicks;
+    const pickRows = picks.slice(0, 60).map((x, i) => {
+      const price = (x.targetPrice === null || x.targetPrice === undefined)
+        ? (b.gap === 'open' ? '次日开盘价' : E(x.limitPrice)) : E(x.targetPrice);
+      const tag = x.eligible ? '<span class="tag blue">★最佳</span>' :
+        (x.promoStrong ? '<span class="tag purple">晋级优选+DDX</span>' :
+          (x.promoHit ? '<span class="tag purple">晋级优选</span>' : (x.comboHit ? '<span class="tag">最优组合</span>' : '—')));
+      return '<tr' + (x.eligible ? ' class="ddx-rank-latest"' : '') + '><td>' + (i + 1) + '</td>' +
+        '<td class="left"><span class="stock-link" data-stock-code="' + E(x.code) + '">' + E(x.name) + '</span> <span class="em-code">' + E(x.code) + '</span></td>' +
+        '<td>' + E(x.boards) + '板</td><td>' + E(x.sealRatio) + '%</td><td class="ddx-exp">' + E(x.ddx) + '</td>' +
+        '<td>' + E(x.turnover) + '%</td><td>' + E(x.close) + '</td>' +
+        '<td class="' + (Number(x.mainYi) >= 0 ? 'up' : 'down') + '">' + E(x.mainYi) + '亿</td>' +
+        '<td><b>' + price + '</b></td><td>' + E(x.gapLabel || '开盘买') + '</td><td>' + tag + '</td></tr>';
+    }).join('');
+    const picksHtml = '<div class="ddx-sub"><h5>⑤ 本轮清单（' + E(r.latestDate || '') + ' · 当日涨停 ' + E(r.latestTotal) +
+      ' 只 / 符合最佳方法 ' + E(r.latestEligible) + ' 只 / 晋级优选 ' + E(r.latestPromo) + ' 只，当前显示 ' + picks.length + ' 只）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">价格＝按最佳方法给出的次日买入价（' + E(b.gapLabel || '—') + '，打板买则显示 D+1 涨停价）；卖出 ' + E(b.holdLabel || '—') +
+      '。次日一字涨停则买不进。最新交易日尚无次日行情，属待验证清单。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table><thead><tr><th>#</th><th class="left">个股</th><th>连板</th><th>封单比</th><th>DDX</th><th>换手</th><th>收盘</th><th>主力净额</th><th>次日买入价</th><th>买点</th><th>标记</th></tr></thead><tbody>' +
+      (pickRows || '<tr><td colspan="11" class="muted">当前筛选下无个股</td></tr>') + '</tbody></table></div></div>';
+    const methHtml = S.lbMethodOpen
+      ? '<div class="ddx-sub"><h5>⑥ 口径与假设</h5>' + (r.method && r.method.points || []).map(p =>
+        '<div class="kv"><span class="k">' + E(p.name) + '</span><span class="v">' + E(p.text) + '</span></div>').join('') +
+        '<div class="small muted" style="margin-top:6px">数据源：' + E(r.realSource || '') + ' · ' + E(r.fundSource || '') + ' · ' + E(r.klineSource || '') +
+        ' · 候选 ' + E(m.usedCodes) + ' 只 / 涨停池 ' + E(m.poolDays) + ' 日 ' + E(m.poolRows) + ' 条 · 截至 ' + E(m.asOf || r.asOf || '') + '</div></div>'
+      : '';
+    const body = S.lbOpen ? (promoHtml + heat + mainGap + detailHtml + picksHtml + methHtml) : '';
+    return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4>' +
+      '<span class="small muted">' + ctrl + '</span>' +
+      '<button class="btn btn-ghost btn-sm" id="lbRefresh">重算</button>' +
+      '<button class="btn btn-ghost btn-sm" id="lbMethodToggle">' + (S.lbMethodOpen ? '收起口径' : '口径') + '</button>' +
+      '<button class="btn btn-ghost btn-sm" id="lbToggle">' + (S.lbOpen ? '收起明细' : '展开明细') + '</button></div>' +
+      kpis + bestHtml + boardWarn + concl + err + body + '</div>';
+  }
   function ddxFilterSignature(f) {
     const x = f || collectFilters();
     return [x.board || '全部', x.capMin || '', x.capMax || '', S.ddxOpts.board || '全部'].join('|');
@@ -4252,7 +4423,7 @@
       '<div class="small muted sr-sample-hint" id="ddxSampleHint">向下滚动可继续查看更早的历史信号</div>' +
       '<button class="btn btn-ghost btn-sm" id="ddxSampleMore" style="display:none;margin-top:8px">加载更早的样本</button></div>';
 
-    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + ddxComboRankCard(r) + ddxShortTermCard() + listCard + sampleCard + ddxMethodCard() +
+    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + ddxComboRankCard(r) + ddxShortTermCard() + lianbanCard() + listCard + sampleCard + ddxMethodCard() +
       '<div class="disclaimer" style="margin-top:14px"><strong>免责声明</strong>：' + E(m.disclaimer || '') + '</div>';
     // 回填控件值（render 会重建 DOM，必须每次设置）
     setSel('ddxScan', o.scan); setSel('ddxWindow', o.window); setSel('ddxDdxMin', o.ddxMin);
@@ -4282,10 +4453,21 @@
     const stry = $('ddxStRetry'); if (stry) stry.onclick = () => { S.ddxStError = ''; loadDdxShortTerm(true); };
     const stt = $('ddxStToggle'); if (stt) stt.onclick = () => { S.ddxStOpen = !S.ddxStOpen; renderDdxFirstRed(); };
     const stm = $('ddxStMethodToggle'); if (stm) stm.onclick = () => { S.ddxStMethodOpen = !S.ddxStMethodOpen; renderDdxFirstRed(); };
+    const lg = $('lbGroup'); if (lg) lg.onchange = e => { S.lbGroup = e.target.value; renderDdxFirstRed(); };
+    const lh = $('lbHold'); if (lh) lh.onchange = e => { S.lbHold = e.target.value; renderDdxFirstRed(); };
+    const lm = $('lbMetric'); if (lm) lm.onchange = e => { S.lbMetric = e.target.value; renderDdxFirstRed(); };
+    const lp = $('lbPickView'); if (lp) lp.onchange = e => { S.lbPickView = e.target.value; renderDdxFirstRed(); };
+    const ld = $('lbDays'); if (ld) ld.onchange = e => { S.lbDays = Number(e.target.value); S.lb = null; loadLianban(); renderDdxFirstRed(); };
+    const ls = $('lbScan'); if (ls) ls.onchange = e => { S.lbScan = Number(e.target.value); S.lb = null; loadLianban(); renderDdxFirstRed(); };
+    const lr = $('lbRefresh'); if (lr) lr.onclick = () => { S.lb = null; loadLianban(true); renderDdxFirstRed(); };
+    const lry = $('lbRetry'); if (lry) lry.onclick = () => { S.lbError = ''; loadLianban(true); };
+    const lt = $('lbToggle'); if (lt) lt.onclick = () => { S.lbOpen = !S.lbOpen; renderDdxFirstRed(); };
+    const lmt = $('lbMethodToggle'); if (lmt) lmt.onclick = () => { S.lbMethodOpen = !S.lbMethodOpen; renderDdxFirstRed(); };
     bindDdxSamples();
     renderDdxSampleRows();
     if (!S.ddxSamples.rows.length) loadDdxSamples(true);
     if (!S.ddxSt && !S.ddxStLoading && !S.ddxStError) loadDdxShortTerm();
+    if (!S.lb && !S.lbLoading && !S.lbError) loadLianban();
   }
   async function loadDdxFirstRed(force) {
     if (S.ddxLoading) { S.ddxPending = true; return; }
