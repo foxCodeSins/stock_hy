@@ -1309,7 +1309,7 @@ async function getDdxFirstRed(query, force) {
         candidateNote: '候选=全市场非ST活跃股（' + eligible.length + '只）按当日换手率≥' + turnFloor.toFixed(1) + '%快筛，取前 ' + scan + ' 只拉历史。覆盖全市场而非仅成交额头部，避免漏掉中低成交额达标股。须有效流通市值（DDX 与换手率依赖）；成交额>2000万、股价>2元。DDX 采用东财终端同量纲（主力净额/流通市值×100），并按官方公式给出 DDX1/2/3；资金流仅取东方财富日线（超大单+大单），新浪降级数据不参与信号，避免方向错误。当前筛选：' + filterDesc.join(' · ') + '。',
         asOf: result.asOf, disclaimer: DISCLAIMER
       };
-      const value = { ok: true, meta, result, allSamples };
+      const value = { ok: true, meta, result, allSamples, inputs };
       ddxCache.values.set(key, { at: Date.now(), value });
       while (ddxCache.values.size > 8) ddxCache.values.delete(ddxCache.values.keys().next().value);
       ddxCache.inflight = null; ddxCache.inflightKey = '';
@@ -1446,6 +1446,44 @@ function buildDdxComboRank(result, allSamples) {
       '组合条件与命中判定只使用信号日盘后可见的日线 / 资金数据，次日结果仅用于事后统计；最新信号日尚无次日数据的待验证信号不计入胜率，' +
       '其「预期概率」来自 walk-forward 分层预测（只用该日之前的样本），不构成未来承诺。'
   };
+}
+
+/** 短线买入时机回测：复用 DDX 首红缓存里的候选 K线+资金数据，避免重复拉取全市场。 */
+const ddxStCache = new Map();
+async function getDdxShortTerm(query) {
+  const pool = query.pool === 'anyDdx' ? 'anyDdx' : 'firstRed';
+  const cacheKey = ddxKey(query) + '|' + pool + '|' + (query.fee || '');
+  const hit = ddxStCache.get(cacheKey);
+  if (hit && query.force !== '1' && Date.now() - hit.at < 600000) return hit.value;
+  const baseKey = ddxKey(query);
+  let entry = ddxCache.values.get(baseKey);
+  if (!entry || Date.now() - entry.at >= 600000 || !entry.value || !entry.value.inputs) {
+    const needForce = !!entry && !!entry.value && !entry.value.inputs;
+    try { await getDdxFirstRed(query, needForce); }
+    catch (e) { return { ok: false, error: '候选数据回测失败：' + String(e && e.message || e) }; }
+    entry = ddxCache.values.get(baseKey);
+  }
+  if (!entry || !entry.value || !entry.value.inputs) return { ok: false, error: '候选数据尚未生成，请先点「重新回测」' };
+  const inputs = entry.value.inputs, m = entry.value.meta || {};
+  const t0 = Date.now();
+  const result = an.ddxShortTermBacktest(inputs, {
+    window: query.window, ddxMin: query.ddxMin, bodyMax: query.bodyMax, turnMin: query.turnMin,
+    smooth: query.smooth, pool, fee: query.fee,
+    fundSource: (m.fundSources || []).map(x => x.source + ' ' + x.n + ' 只').join(' / ') || null,
+    klineSource: '腾讯证券前复权日K（失败降级新浪不复权并逐只标注）'
+  });
+  const value = {
+    ok: true,
+    meta: {
+      scannedCandidates: m.scannedCandidates, usedCodes: inputs.length, fundSources: m.fundSources,
+      filters: m.filters, candidateNote: m.candidateNote, elapsedMs: Date.now() - t0,
+      asOf: result.asOf, disclaimer: DISCLAIMER
+    },
+    result
+  };
+  ddxStCache.set(cacheKey, { at: Date.now(), value });
+  while (ddxStCache.size > 8) ddxStCache.delete(ddxStCache.keys().next().value);
+  return value;
 }
 
 async function getBacktest(query, force) {
@@ -2280,6 +2318,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: v.ok, meta: v.meta, result: v.result });
     }
     if (u.pathname === '/api/ddx-first-red/samples') return sendJson(res, await getDdxFirstRedSamples(q));
+    if (u.pathname === '/api/ddx-short-term') return sendJson(res, await getDdxShortTerm(q));
     if (u.pathname === '/api/backtest') return sendJson(res, await getBacktest(q, q.force === '1'));
     if (u.pathname === '/api/dragon') return sendJson(res, await getDragon(q, q.force === '1'));
     if (u.pathname === '/api/dragon/edge-stats') {

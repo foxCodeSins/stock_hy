@@ -1122,5 +1122,14 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .ddx-rank-latest{background:#fff8ec}
 .ddx-rank-latest:hover{background:#fff1d8}
 .ddx-rank-latest td.left{font-weight:600}
+/* ── 短线买入时机回测：最佳方法 / 热力表 ── */
+.st-best{margin-top:10px;background:var(--blue-bg);border:1px solid #cfe0f8;border-left:3px solid var(--blue);border-radius:8px;padding:10px 12px;font-size:11.5px;line-height:1.9;color:var(--ink)}
+.st-best .tag{padding:2px 8px;font-size:10.5px}
+.st-best b{font-size:12px}
+.st-scroll{max-height:380px}
+.st-heat td{text-align:center;font-size:11px}
+.st-heat td:first-child{text-align:left;white-space:nowrap}
+.st-cell-pos{background:#fff1f0;color:var(--up);font-weight:600}
+.st-cell-neg{background:#f0fbf4;color:var(--down);font-weight:600}
 @media(max-width:1100px){.sr-kpis{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:680px){.sr-kpis{grid-template-columns:repeat(2,1fr)}}
