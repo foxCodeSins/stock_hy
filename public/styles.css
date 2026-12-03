@@ -1139,3 +1139,9 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .lb-warn-tag{background:#fff3e0;border-color:#f0c48a;color:#a8641a}
 .lb-board-row{background:#fff7ed}
 @media(max-width:1100px){.lb-kpis{grid-template-columns:repeat(2,1fr)}}
+/* 高胜率·高盈亏比短线方法研究卡片 */
+.hwp-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:10px}
+.hwp-warn{margin-top:10px;background:var(--warn-bg);border:1px solid #f5d9a9;border-left:3px solid var(--warn);border-radius:8px;padding:9px 11px;font-size:11.5px;line-height:1.8;color:var(--ink)}
+.hwp-warn b{font-size:12px}
+@media(max-width:1100px){.hwp-kpis{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:680px){.hwp-kpis{grid-template-columns:repeat(2,1fr)}}

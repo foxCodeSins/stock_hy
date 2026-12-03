@@ -198,6 +198,8 @@
     ddxStGroup: 'combo', ddxStHold: 'c3', ddxStMetric: 'avgRet', ddxStPool: 'firstRed',
     lb: null, lbLoading: false, lbError: '', lbOpen: true, lbMethodOpen: false,
     lbGroup: 'height', lbHold: 'c2', lbMetric: 'avgRet', lbPickView: 'best', lbDays: 60, lbScan: 1000,
+    hwp: null, hwpLoading: false, hwpError: '', hwpOpen: true, hwpMethodOpen: false,
+    hwpMetric: 'avgRet', hwpExitKey: '', hwpTierGroup: 'all', hwpEffectSrc: 'best', hwpMode: 'fix', hwpHold: 3,
     ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
@@ -4108,6 +4110,216 @@
       '<button class="btn btn-ghost btn-sm" id="ddxStToggle">' + (S.ddxStOpen ? '收起明细' : '展开明细') + '</button></div>' +
       kpis + bestHtml + concl + err + body + '</div>';
   }
+  /* ── 高胜率 · 高盈亏比短线方法研究：选股分档 × 次日买点 × 退出规则（固定/分批止盈/保本止损） ── */
+  async function loadHighWinPl(force, exitKey) {
+    if (S.hwpLoading) return;
+    S.hwpLoading = true; S.hwpError = '';
+    const q = ddxQueryParams();
+    if (force) q.set('force', '1');
+    const ek = exitKey || S.hwpExitKey;
+    if (ek) q.set('exitKey', ek);
+    try {
+      const resp = await fetch('/api/high-win-pl?' + q.toString(), { cache: 'no-store' });
+      const j = await resp.json();
+      if (!resp.ok || !j.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      S.hwp = j;
+      if (!S.hwpExitKey && j.result && j.result.heatExitKey) S.hwpExitKey = j.result.heatExitKey;
+    } catch (e) { S.hwpError = e.message; }
+    finally { S.hwpLoading = false; renderDdxFirstRed(); }
+  }
+  function highWinPlCard() {
+    const title = '高胜率 · 高盈亏比短线方法研究（选股 × 买点 × 止损止盈）';
+    if (S.hwpLoading && !S.hwp) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4></div>' +
+        '<div class="small muted">正在用全市场候选数据回测约 4.8 万个「选股分档 × 次日买点 × 退出规则」组合（含分批止盈 / 保本止损），约需 20~40 秒…</div></div>';
+    }
+    if (!S.hwp || !S.hwp.result) {
+      return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4>' +
+        '<button class="btn btn-ghost btn-sm" id="hwpRetry">重新回测</button></div>' +
+        '<div class="small muted">' + E(S.hwpError || '尚未加载') + '</div></div>';
+    }
+    const r = S.hwp.result, m = S.hwp.meta || {}, d = r.diagnostics || {};
+    const metric = S.hwpMetric || 'avgRet', tierGroup = S.hwpTierGroup || 'all';
+    const effSrc = S.hwpEffectSrc || 'best', effMode = S.hwpMode || 'fix', effHold = S.hwpHold || 3;
+    const sel = (id, opts, cur) => '<select class="sel sel-sm" id="' + id + '">' +
+      opts.map(o => '<option value="' + E(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + E(o[1]) + '</option>').join('') + '</select>';
+    const curExit = S.hwpExitKey || r.heatExitKey;
+    const exitOpts = (r.modes || []).map(md => '<optgroup label="' + E(md.label) + '">' +
+      (r.exits || []).filter(x => x.mode === md.key).map(x => '<option value="' + E(x.key) + '"' +
+        (x.key === curExit ? ' selected' : '') + '>' + E(x.label) + '</option>').join('') + '</optgroup>').join('');
+    const metricOpts = [['avgRet', '平均收益'], ['winRate', '盈利概率'], ['plRatio', '盈亏比'], ['pf', 'PF'], ['edge', '平衡 edge']];
+    const groupOpts = [['all', '全部分档'], ['base', '基准/DDX'], ['combo', '最优组合'], ['nochase', '不追高/收盘位置'], ['filter', '多重过滤']];
+    const srcOpts = [['best', '最佳选股+买点'], ['base', '全部首红+开盘买']];
+    const modeOpts = (r.modes || []).map(x => [x.key, x.label]);
+    const holdOpts = [[2, 'D+2'], [3, 'D+3'], [4, 'D+4'], [5, 'D+5']];
+    const ctrl = '<label>退出规则 </label><select class="sel sel-sm" id="hwpExit">' + exitOpts + '</select>' +
+      ' <label>指标 </label>' + sel('hwpMetric', metricOpts, metric) +
+      ' <label>分档 </label>' + sel('hwpTierGroup', groupOpts, tierGroup) +
+      ' <label>主效应 </label>' + sel('hwpEffectSrc', srcOpts, effSrc) +
+      ' ' + sel('hwpMode', modeOpts, effMode) + ' ' + sel('hwpHold', holdOpts, effHold);
+
+    const kpi = (label, val, c) => '<div class="pb-kpi"><span>' + label + '</span><b class="' + (c || '') + '">' + (val === null || val === undefined ? '—' : val) + '</b></div>';
+    const b = r.best || {}, t = b.train || {}, o = b.oos || {};
+    const sgn = v => (Number(v) > 0 ? '+' : '') + (v === null || v === undefined ? '—' : v);
+    const kpis = '<div class="hwp-kpis">' +
+      kpi('目标', '胜率≥' + E(r.target && r.target.win) + '% · 盈亏比≥' + E(r.target && r.target.pl)) +
+      kpi('实际达成层级', E(r.targetLevel && r.targetLevel.label), r.targetReachable ? 'up' : '') +
+      kpi('组合总数', E(r.gridCount)) +
+      kpi('稳健达标族', E(r.robustFamilyCount), Number(r.robustFamilyCount) > 0 ? 'up' : 'down') +
+      kpi('最佳全样本胜率', E(b.winRate) + '%', Number(b.winRate) >= 55 ? 'up' : '') +
+      kpi('最佳全样本盈亏比', E(b.plRatio), Number(b.plRatio) >= 1.5 ? 'up' : '') +
+      kpi('最佳全样本平均', sgn(b.avgRet) + '%', Number(b.avgRet) > 0 ? 'up' : 'down') +
+      kpi('最佳 PF', E(b.pf), Number(b.pf) >= 2 ? 'up' : '') +
+      kpi('样本外胜率', E(o.winRate) + '%') +
+      kpi('样本外盈亏比', E(o.plRatio)) +
+      kpi('样本外平均', sgn(o.avgRet) + '%', Number(o.avgRet) > 0 ? 'up' : 'down') +
+      kpi('样本外 PF', E(o.pf), Number(o.pf) >= 2 ? 'up' : '') + '</div>';
+
+    const bestHtml = b.tierLabel
+      ? '<div class="st-best"><b>★ 最佳平衡方法（训练段选参、样本外只作检验）</b> ' +
+        '<span class="tag ' + (Number(o.avgRet) > 0 ? 'blue' : 'warn') + '">' + E(r.verdict || '—') + '</span><br>' +
+        '<span class="tag purple">选股 ' + E(b.tierLabel) + '</span> + ' +
+        '<span class="tag blue">买点 次日 ' + E(b.gapLabel) + '</span> + ' +
+        '<span class="tag">退出 ' + E(b.exitLabel) + '</span><br>' +
+        '全样本成交 <b>' + E(b.n) + '</b> 笔（成交率 ' + E(b.fillRate) + '%）：胜率 <b class="up">' + E(b.winRate) + '%</b>、' +
+        '盈亏比 <b>' + E(b.plRatio) + '</b>、平均 <b class="' + (Number(b.avgRet) > 0 ? 'up' : 'down') + '">' + E(b.avgRet) + '%</b>、PF <b>' + E(b.pf) + '</b>；' +
+        '训练 ' + E(t.winRate) + '% / ' + E(t.plRatio) + ' / ' + E(t.avgRet) + '% → 样本外 <b class="' + (Number(o.avgRet) > 0 ? 'up' : 'down') + '">' +
+        E(o.winRate) + '% / ' + E(o.plRatio) + ' / ' + E(o.avgRet) + '%</b>（PF ' + E(o.pf) + '）。' +
+        (r.bestFamily ? '<br>所属稳健族：<b>' + E(r.bestFamily.tierLabel) + ' + ' + E(r.bestFamily.exitLabel) + '</b>，' +
+          '训练段族内 ' + E(r.bestFamily.levelQualifiedGaps) + '/7 个买点达成该层级、平衡度中位数 ' + E(r.bestFamily.medianTrainBalance) + '。' : '') +
+        (r.bestDelta !== null && r.bestDelta !== undefined ? '<br>相对「同分档 + 开盘买 + 不止损不止盈 + D+2 收盘」基准，样本外收益 ' +
+          (Number(r.bestDelta) > 0 ? '+' : '') + E(r.bestDelta) + ' 个百分点。' : '') + '</div>'
+      : '<div class="st-best muted">有效样本不足，暂未选出最佳组合。</div>';
+    const warn = r.targetReachable ? '' : '<div class="hwp-warn"><b>⚠ 绝对目标不可达</b>：在 ' + E(r.gridCount) +
+      ' 个组合中，训练段没有任何组合满足「胜率≥55% 且 盈亏比≥1.5」（诊断表见下）。这不是参数没调好，而是本样本池里胜率与盈亏比的天然权衡：' +
+      '小止盈抬高胜率却压低盈亏比，保本/紧止损抬高盈亏比却压低胜率。因此系统按 T1→T2→T3 逐级放宽，' +
+      '实际采用「<b>' + E(r.targetLevel && r.targetLevel.label) + '：' + E(r.targetLevel && r.targetLevel.desc) + '</b>」，并以平衡度（两者同时尽量高）选参。</div>';
+    const concl = '<div class="ddx-concl">' + E(r.conclusion || '') + '</div>';
+    const err = S.hwpError ? '<div class="small down" style="margin-top:6px">重算失败：' + E(S.hwpError) + '（下方为上次结果）</div>' : '';
+    const loading = S.hwpLoading ? '<div class="small muted" style="margin-top:6px">正在切换退出规则并取回切片…</div>' : '';
+
+    // ① 目标可达性诊断 + 两条极端路线
+    const diagHtml = '<div class="ddx-sub"><h5>① 目标可达性诊断（完整 ' + E(d.total) + ' 个组合）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">达标数＝同时满足该层级胜率与盈亏比门槛、且平均收益&gt;0 的组合数。训练段是选参依据；样本外与全样本含事后信息，仅供观察。</div>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">目标层级</th><th>门槛</th><th>训练段达标</th><th>样本外达标</th><th>全样本达标</th></tr></thead><tbody>' +
+      (d.levels || []).map(x => '<tr><td class="left">' + E(x.label) + '</td><td>' + E(x.desc) + '</td>' +
+        '<td class="' + (x.trainQualified > 0 ? 'up' : 'down') + '">' + E(x.trainQualified) + '</td><td>' + E(x.oosQualified) + '</td><td>' + E(x.allQualified) + '</td></tr>').join('') +
+      '</tbody></table></div>' +
+      '<div class="tbl-wrap ddx-tbl" style="margin-top:8px"><table><thead><tr><th class="left">退出模式</th><th>组合数</th><th>训练 T1 / T2</th><th>全样本 T1 / T2</th><th>训练最高胜率</th><th>训练最高盈亏比</th></tr></thead><tbody>' +
+      (d.byMode || []).map(x => '<tr><td class="left">' + E(x.label) + '</td><td>' + E(x.rows) + '</td>' +
+        '<td>' + E(x.trainT1) + ' / ' + E(x.trainT2) + '</td><td>' + E(x.allT1) + ' / ' + E(x.allT2) + '</td>' +
+        '<td>' + E(x.maxTrainWin) + '%</td><td>' + E(x.maxTrainPl) + '</td></tr>').join('') +
+      '</tbody></table></div></div>';
+    const routeRow = x => x ? '<tr><td class="left"><b>' + E(x.label) + '</b></td><td class="left">' + E(x.tierLabel) + '</td>' +
+      '<td class="left">' + E(x.exitLabel) + '</td><td>' + E(x.n) + '</td><td class="up">' + E(x.winRate) + '%</td><td>' + E(x.plRatio) + '</td>' +
+      '<td class="' + (Number(x.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.avgRet) + '%</td><td>' + E(x.pf) + '</td>' +
+      '<td>' + E(x.oos.winRate) + '% / ' + E(x.oos.plRatio) + '</td></tr>' : '';
+    const routesHtml = '<div class="ddx-sub"><h5>② 两条极端路线对比（全样本事后，含样本外信息，仅供观察）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">把胜率或盈亏比单独拉到极致，另一项必然崩塌，平均收益也远不如平衡方法——这就是必须同时看两项的原因。</div>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">路线</th><th class="left">选股</th><th class="left">退出规则</th><th>成交</th><th>胜率</th><th>盈亏比</th><th>平均收益</th><th>PF</th><th>样本外 胜率/盈亏比</th></tr></thead><tbody>' +
+      ((routeRow(r.routes && r.routes.highWin) + routeRow(r.routes && r.routes.highPl)) ||
+        '<tr><td colspan="9" class="muted">无有效路线</td></tr>') + '</tbody></table></div></div>';
+
+    // ③ 双高候选榜 / 达标组合榜 / 稳健族
+    const candRows = (d.t2Top || []).slice(0, 20).map((x, i) => '<tr><td>' + (i + 1) + '</td><td class="left">' + E(x.tierLabel) + '</td>' +
+      '<td>' + E(x.gapLabel) + '</td><td class="left">' + E(x.exitLabel) + '</td><td>' + E(x.n) + '</td>' +
+      '<td>' + E(x.winRate) + '%</td><td>' + E(x.plRatio) + '</td><td class="' + (Number(x.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.avgRet) + '%</td>' +
+      '<td>' + E(x.train.winRate) + '% / ' + E(x.train.plRatio) + '</td>' +
+      '<td class="' + (Number(x.oos.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.oos.winRate) + '% / ' + E(x.oos.plRatio) + ' / ' + E(x.oos.avgRet) + '%</td></tr>').join('');
+    const candHtml = '<div class="ddx-sub"><h5>③ 双高候选榜（训练段达成该层级，按胜率×盈亏比平衡度排序，前 20）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">平衡度把胜率封顶在 55%、盈亏比封顶在 1.5 后相加，避免被「低胜率 × 极端盈亏比」主导。样本外列真实检验，多数参数在样本外会衰减。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table><thead><tr><th>#</th><th class="left">选股分档</th><th>买点</th><th class="left">退出规则</th><th>成交</th><th>胜率</th><th>盈亏比</th><th>平均</th><th>训练 胜率/盈亏比</th><th>样本外 胜率/盈亏比/平均</th></tr></thead><tbody>' +
+      (candRows || '<tr><td colspan="10" class="muted">无</td></tr>') + '</tbody></table></div></div>';
+    const qlRows = (r.qualifiedList || []).slice(0, 20).map((x, i) => '<tr' + (x.oosQualified ? ' class="ddx-rank-latest"' : '') + '><td>' + (i + 1) + '</td>' +
+      '<td class="left">' + E(x.tierLabel) + '</td><td>' + E(x.gapLabel) + '</td><td>' + E(x.modeLabel) + '</td><td class="left">' + E(x.exitLabel) + '</td>' +
+      '<td>' + E(x.n) + '</td><td>' + E(x.winRate) + '%</td><td>' + E(x.plRatio) + '</td>' +
+      '<td class="' + (Number(x.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.avgRet) + '%</td>' +
+      '<td class="' + (Number(x.oos.avgRet) > 0 ? 'up' : 'down') + '">' + E(x.oos.winRate) + '% / ' + E(x.oos.plRatio) + ' / ' + E(x.oos.avgRet) + '%</td>' +
+      '<td>' + (x.oosQualified ? '<span class="tag red">样本外双达标</span>' : (x.oosLevel ? '<span class="tag blue">达成层级</span>' : '<span class="tag">未达标</span>')) + '</td></tr>').join('');
+    const qlHtml = '<div class="ddx-sub"><h5>④ 达标组合榜（训练段选出 + 样本外真实表现，前 20）</h5>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table><thead><tr><th>#</th><th class="left">选股分档</th><th>买点</th><th>模式</th><th class="left">退出规则</th><th>成交</th><th>胜率</th><th>盈亏比</th><th>平均</th><th>样本外 胜率/盈亏比/平均</th><th>判定</th></tr></thead><tbody>' +
+      (qlRows || '<tr><td colspan="11" class="muted">无</td></tr>') + '</tbody></table></div></div>';
+    const famRows = (r.families || []).slice(0, 10).map((x, i) => '<tr><td>' + (i + 1) + '</td><td class="left">' + E(x.tierLabel) + '</td>' +
+      '<td class="left">' + E(x.exitLabel) + '</td><td>' + E(x.signals) + '</td><td>' + E(x.levelQualifiedGaps) + '/7</td>' +
+      '<td>' + E(x.medianTrainBalance) + '</td><td>' + E(x.medianTrainWin) + '%</td><td>' + E(x.medianTrainPl) + '</td>' +
+      '<td class="' + (Number(x.medianOosRet) > 0 ? 'up' : 'down') + '">' + E(x.medianOosRet) + '%</td></tr>').join('');
+    const famHtml = '<div class="ddx-sub"><h5>⑤ 稳健组合族排行（族＝选股分档 + 退出规则，族内 7 个买点）</h5>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th>#</th><th class="left">选股分档</th><th class="left">退出规则</th><th>信号数</th><th>族内达标买点</th><th>训练平衡度中位</th><th>训练胜率中位</th><th>训练盈亏比中位</th><th>样本外收益中位</th></tr></thead><tbody>' +
+      (famRows || '<tr><td colspan="9" class="muted">无</td></tr>') + '</tbody></table></div></div>';
+
+    // 通用指标取值 / 配色
+    const mUnit = (metric === 'plRatio' || metric === 'pf' || metric === 'edge') ? '' : '%';
+    const good = v => v === null ? false : (metric === 'avgRet' ? v > 0 : metric === 'winRate' ? v >= 50 :
+      metric === 'plRatio' ? v >= 1.5 : metric === 'pf' ? v >= 1.5 : v >= 0.5);
+    const mOf = x => (!x || !x.n || x.n < 8) ? null : ((x[metric] === null || x[metric] === undefined) ? null : x[metric]);
+    const cell = (x, tip) => {
+      const v = mOf(x);
+      return '<td class="' + (v === null ? '' : (good(v) ? 'st-cell-pos' : 'st-cell-neg')) + '" title="' + E(tip) + '">' +
+        (v === null ? '—' : E(v) + mUnit) + '</td>';
+    };
+    const tipOf = x => x ? ('成交 ' + x.n + ' 笔 / 胜率 ' + x.winRate + '% / 盈亏比 ' + x.plRatio +
+      ' / 平均 ' + x.avgRet + '% / PF ' + x.pf + ' / 训练 ' + (x.train ? x.train.avgRet : '—') + '% / 样本外 ' + (x.oos ? x.oos.avgRet : '—') + '%') : '无成交样本';
+    const metricName = (metricOpts.find(x => x[0] === metric) || [])[1] || '';
+
+    // ⑥ 退出规则主效应：止损 × 止盈 热力表
+    const eff = (effSrc === 'best' ? r.exitEffectBest : null) || r.exitEffect || { rows: [] };
+    const effRows = (eff.rows || []).filter(x => x.mode === effMode && Number(x.hold) === Number(effHold));
+    const sls = [-3, -4, -5, -6, null], tps = [3, 5, 7, 10, null];
+    const slLabel = v => v === null ? '不止损' : '止损' + v + '%';
+    const tpLabel = v => v === null ? '不止盈' : '止盈+' + v + '%';
+    const effFind = (sl, tp) => effRows.find(x => x.sl === sl && x.tp === tp);
+    const effTable = '<div class="ddx-sub"><h5>⑥ 退出规则主效应：止损 × 止盈（' + E((modeOpts.find(x => x[0] === effMode) || [])[1] || '') +
+      ' · D+' + E(effHold) + ' 收盘 · ' + E(effSrc === 'best' ? '最佳选股+买点' : '全部首红+开盘买') + ' · ' + E(metricName) + '）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">横轴止盈、纵轴止损，看「小止损 + 适度止盈 / 保本」如何同时改变胜率与盈亏比；红=优于阈值，绿=劣于阈值，悬停看明细。切换上方「主效应」控件看不同模式与持有期。</div>' +
+      '<div class="tbl-wrap ddx-tbl"><table class="st-heat"><thead><tr><th class="left">止损 \\ 止盈</th>' +
+      tps.map(tp => '<th>' + E(tpLabel(tp)) + '</th>').join('') + '</tr></thead><tbody>' +
+      sls.map(sl => '<tr><td class="left">' + E(slLabel(sl)) + '</td>' +
+        tps.map(tp => { const x = effFind(sl, tp); return cell(x, tipOf(x)); }).join('') + '</tr>').join('') +
+      '</tbody></table></div></div>';
+
+    // ⑦ 选股分档 × 买点 热力表（当前退出规则）
+    const allTiers = r.tiers || [], heat = r.heat || [], gaps = r.gaps || [];
+    const shownTiers = allTiers.map((x, i) => ({ ...x, idx: i })).filter(x => tierGroup === 'all' || x.group === tierGroup);
+    const heatCell = (ti, gi) => heat.find(x => Number(x.tierIdx) === ti && Number(x.gapIdx) === gi);
+    const heatTable = '<div class="ddx-sub"><h5>⑦ 选股分档 × 次日买点 热力表（当前退出规则：' + E((r.exits || []).find(x => x.key === curExit) ?
+      ((r.exits || []).find(x => x.key === curExit) || {}).label : curExit) + ' · ' + E(metricName) + '）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">用顶部「退出规则」下拉切换 360 组规则（服务端按切片返回，不加载全量）；「分档」下拉可只看某一类选股条件。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table class="st-heat"><thead><tr><th class="left">选股分档</th>' +
+      gaps.map(g => '<th>' + E(g.label) + '</th>').join('') + '</tr></thead><tbody>' +
+      shownTiers.map(x => '<tr><td class="left">' + E(x.label) + '</td>' +
+        gaps.map((g, gi) => { const h = heatCell(x.idx, gi); return cell(h, tipOf(h)); }).join('') + '</tr>').join('') +
+      '</tbody></table></div></div>';
+
+    // ⑧ 本轮清单
+    const picks = (r.latestPicks || []).filter(x => x.eligible);
+    const pickRows = picks.slice(0, 40).map((x, i) => '<tr><td>' + (i + 1) + '</td>' +
+      '<td class="left"><span class="stock-link" data-stock-code="' + E(x.code) + '">' + E(x.name) + '</span> <span class="em-code">' + E(x.code) + '</span></td>' +
+      '<td>' + E(x.close) + '</td><td class="ddx-exp">' + E(x.ddx) + '</td><td>' + E(x.zt20) + '</td>' +
+      '<td>' + E(x.amp) + '%</td><td>' + E(x.turnover) + '%</td>' +
+      '<td class="' + (Number(x.pct) > 0 ? 'up' : 'down') + '">' + E(x.pct) + '%</td>' +
+      '<td class="' + (Number(x.mainYi) >= 0 ? 'up' : 'down') + '">' + E(x.mainYi) + '亿</td><td>' + E(x.floatCap) + '亿</td>' +
+      '<td><b>' + (x.targetPrice === null || x.targetPrice === undefined ? '次日开盘价' : E(x.targetPrice)) + '</b></td>' +
+      '<td>' + (x.stopPrice === null || x.stopPrice === undefined ? '—' : E(x.stopPrice)) + '</td>' +
+      '<td>' + (x.takePrice === null || x.takePrice === undefined ? '—' : E(x.takePrice)) + '</td>' +
+      '<td>' + E(x.hold === null || x.hold === undefined ? '—' : 'D+' + x.hold) + '</td>' +
+      '<td class="left">' + E(x.exitNote || '') + '</td></tr>').join('');
+    const picksHtml = '<div class="ddx-sub"><h5>⑧ 本轮清单（' + E(r.latestDate || '') + ' · ' + picks.length + ' 只符合最佳选股条件）</h5>' +
+      '<div class="small muted" style="margin:2px 0 6px">按最佳方法给出的次日挂单价、止损价、止盈价与最长持有日；开盘买则买入价待次日开盘确定，止损/止盈以实际成交价换算。尚无次日行情，属待验证清单。</div>' +
+      '<div class="tbl-wrap ddx-tbl st-scroll"><table><thead><tr><th>#</th><th class="left">个股</th><th>收盘</th><th>DDX</th><th>前20涨停</th><th>振幅</th><th>换手</th><th>当日</th><th>主力净额</th><th>流通市值</th><th>次日买入价</th><th>止损价</th><th>止盈价</th><th>最长持有</th><th class="left">退出说明</th></tr></thead><tbody>' +
+      (pickRows || '<tr><td colspan="15" class="muted">本轮无符合条件个股</td></tr>') + '</tbody></table></div></div>';
+
+    const methHtml = S.hwpMethodOpen ? '<div class="ddx-sub"><h5>⑨ 口径与假设</h5>' +
+      (r.method && r.method.points || []).map(p => '<div class="kv"><span class="k">' + E(p.name) + '</span><span class="v">' + E(p.text) + '</span></div>').join('') +
+      '<div class="small muted" style="margin-top:6px">数据源：' + E(r.realSource || '') + ' · ' + E(r.klineSource || '') +
+      ' · 截至 ' + E(m.asOf || r.asOf || '') + '</div></div>' : '';
+    const body = S.hwpOpen ? (diagHtml + routesHtml + candHtml + qlHtml + famHtml + effTable + heatTable + picksHtml + methHtml) : '';
+    return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + title + '</h4>' +
+      '<span class="small muted">' + ctrl + '</span>' +
+      '<button class="btn btn-ghost btn-sm" id="hwpRefresh">重算</button>' +
+      '<button class="btn btn-ghost btn-sm" id="hwpMethodToggle">' + (S.hwpMethodOpen ? '收起口径' : '口径') + '</button>' +
+      '<button class="btn btn-ghost btn-sm" id="hwpToggle">' + (S.hwpOpen ? '收起明细' : '展开明细') + '</button></div>' +
+      kpis + bestHtml + warn + concl + err + loading + body + '</div>';
+  }
   /* ── 连板接力回测：涨停股样本池 × 连板高度/DDX/封单 × 次日买点（含打板） ── */
   async function loadLianban(force) {
     if (S.lbLoading) return;
@@ -4423,7 +4635,7 @@
       '<div class="small muted sr-sample-hint" id="ddxSampleHint">向下滚动可继续查看更早的历史信号</div>' +
       '<button class="btn btn-ghost btn-sm" id="ddxSampleMore" style="display:none;margin-top:8px">加载更早的样本</button></div>';
 
-    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + ddxComboRankCard(r) + ddxShortTermCard() + lianbanCard() + listCard + sampleCard + ddxMethodCard() +
+    $('pane-ddx').innerHTML = head + kpis + tiers + ddxFactorCard(r) + ddxComboRankCard(r) + ddxShortTermCard() + highWinPlCard() + lianbanCard() + listCard + sampleCard + ddxMethodCard() +
       '<div class="disclaimer" style="margin-top:14px"><strong>免责声明</strong>：' + E(m.disclaimer || '') + '</div>';
     // 回填控件值（render 会重建 DOM，必须每次设置）
     setSel('ddxScan', o.scan); setSel('ddxWindow', o.window); setSel('ddxDdxMin', o.ddxMin);
@@ -4463,10 +4675,21 @@
     const lry = $('lbRetry'); if (lry) lry.onclick = () => { S.lbError = ''; loadLianban(true); };
     const lt = $('lbToggle'); if (lt) lt.onclick = () => { S.lbOpen = !S.lbOpen; renderDdxFirstRed(); };
     const lmt = $('lbMethodToggle'); if (lmt) lmt.onclick = () => { S.lbMethodOpen = !S.lbMethodOpen; renderDdxFirstRed(); };
+    const hx = $('hwpExit'); if (hx) hx.onchange = e => { S.hwpExitKey = e.target.value; loadHighWinPl(false, e.target.value); };
+    const hm = $('hwpMetric'); if (hm) hm.onchange = e => { S.hwpMetric = e.target.value; renderDdxFirstRed(); };
+    const hg = $('hwpTierGroup'); if (hg) hg.onchange = e => { S.hwpTierGroup = e.target.value; renderDdxFirstRed(); };
+    const hs = $('hwpEffectSrc'); if (hs) hs.onchange = e => { S.hwpEffectSrc = e.target.value; renderDdxFirstRed(); };
+    const hmo = $('hwpMode'); if (hmo) hmo.onchange = e => { S.hwpMode = e.target.value; renderDdxFirstRed(); };
+    const hh = $('hwpHold'); if (hh) hh.onchange = e => { S.hwpHold = Number(e.target.value); renderDdxFirstRed(); };
+    const hr = $('hwpRefresh'); if (hr) hr.onclick = () => { S.hwp = null; loadHighWinPl(true); renderDdxFirstRed(); };
+    const hry = $('hwpRetry'); if (hry) hry.onclick = () => { S.hwpError = ''; loadHighWinPl(true); };
+    const ht = $('hwpToggle'); if (ht) ht.onclick = () => { S.hwpOpen = !S.hwpOpen; renderDdxFirstRed(); };
+    const hmt = $('hwpMethodToggle'); if (hmt) hmt.onclick = () => { S.hwpMethodOpen = !S.hwpMethodOpen; renderDdxFirstRed(); };
     bindDdxSamples();
     renderDdxSampleRows();
     if (!S.ddxSamples.rows.length) loadDdxSamples(true);
     if (!S.ddxSt && !S.ddxStLoading && !S.ddxStError) loadDdxShortTerm();
+    if (!S.hwp && !S.hwpLoading && !S.hwpError) loadHighWinPl();
     if (!S.lb && !S.lbLoading && !S.lbError) loadLianban();
   }
   async function loadDdxFirstRed(force) {

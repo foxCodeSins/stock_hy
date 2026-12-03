@@ -1486,6 +1486,65 @@ async function getDdxShortTerm(query) {
   return value;
 }
 
+/** 高胜率·高盈亏比短线方法研究：复用 DDX 首红候选数据，独立缓存与 force 重算。
+ *  完整 gridAll（约 4.8 万组合）只留在服务端内存；前端通过 exitKey 取「选股分档 × 买点」切片。 */
+const hwpCache = new Map();
+function hwpHeat(result, exitKey) {
+  return (result.gridAll || []).filter(x => x.exitKey === exitKey).map(x => ({
+    tierIdx: x.tierIdx, gapIdx: x.gapIdx, tierLabel: x.tierLabel, gapLabel: x.gapLabel,
+    n: x.n, fillRate: x.fillRate, winRate: x.winRate, plRatio: x.plRatio, avgRet: x.avgRet, pf: x.pf, edge: x.edge,
+    train: { n: x.train.n, winRate: x.train.winRate, plRatio: x.train.plRatio, avgRet: x.train.avgRet },
+    oos: { n: x.oos.n, winRate: x.oos.winRate, plRatio: x.oos.plRatio, avgRet: x.oos.avgRet }
+  }));
+}
+function hwpPayload(value, query) {
+  const r = value.result || {};
+  const exitKey = query.exitKey || (r.best && r.best.exitKey) || 'fix|sxtxh2';
+  const { gridAll, ...rest } = r;
+  return {
+    ok: value.ok, meta: value.meta,
+    result: {
+      ...rest, heatExitKey: exitKey,
+      heatAvailable: (r.exits || []).some(e => e.key === exitKey),
+      heat: hwpHeat(r, exitKey)
+    }
+  };
+}
+async function getHighWinPl(query) {
+  const cacheKey = ddxKey(query) + '|hwp|' + (query.fee || '');
+  const hit = hwpCache.get(cacheKey);
+  if (hit && query.force !== '1' && Date.now() - hit.at < 600000) return hwpPayload(hit.value, query);
+  const baseKey = ddxKey(query);
+  let entry = ddxCache.values.get(baseKey);
+  if (!entry || Date.now() - entry.at >= 600000 || !entry.value || !entry.value.inputs) {
+    const needForce = !!entry && !!entry.value && !entry.value.inputs;
+    try { await getDdxFirstRed(query, needForce); }
+    catch (e) { return { ok: false, error: '候选数据回测失败：' + String(e && e.message || e) }; }
+    entry = ddxCache.values.get(baseKey);
+  }
+  if (!entry || !entry.value || !entry.value.inputs) return { ok: false, error: '候选数据尚未生成，请先点「重新回测」' };
+  const inputs = entry.value.inputs, m = entry.value.meta || {};
+  const t0 = Date.now();
+  const result = an.highWinPlBacktest(inputs, {
+    window: query.window, ddxMin: query.ddxMin, bodyMax: query.bodyMax, turnMin: query.turnMin,
+    smooth: query.smooth, fee: query.fee,
+    fundSource: (m.fundSources || []).map(x => x.source + ' ' + x.n + ' 只').join(' / ') || null,
+    klineSource: '腾讯证券前复权日K（失败降级新浪不复权并逐只标注）'
+  });
+  const value = {
+    ok: true,
+    meta: {
+      scannedCandidates: m.scannedCandidates, usedCodes: inputs.length, fundSources: m.fundSources,
+      filters: m.filters, candidateNote: m.candidateNote, elapsedMs: Date.now() - t0,
+      asOf: result.asOf, disclaimer: DISCLAIMER
+    },
+    result
+  };
+  hwpCache.set(cacheKey, { at: Date.now(), value });
+  while (hwpCache.size > 4) hwpCache.delete(hwpCache.keys().next().value);
+  return hwpPayload(value, query);
+}
+
 /** 连板接力回测：长周期涨停池 + 涨停股日K/东财日线资金，独立缓存与 force 重算。 */
 const lbCache = new Map();
 async function getLianbanBacktest(query) {
@@ -2401,6 +2460,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/ddx-first-red/samples') return sendJson(res, await getDdxFirstRedSamples(q));
     if (u.pathname === '/api/ddx-short-term') return sendJson(res, await getDdxShortTerm(q));
+    if (u.pathname === '/api/high-win-pl') return sendJson(res, await getHighWinPl(q));
     if (u.pathname === '/api/lianban-backtest') return sendJson(res, await getLianbanBacktest(q));
     if (u.pathname === '/api/backtest') return sendJson(res, await getBacktest(q, q.force === '1'));
     if (u.pathname === '/api/dragon') return sendJson(res, await getDragon(q, q.force === '1'));
