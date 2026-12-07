@@ -5800,6 +5800,21 @@
   }
 
   /** 分时 / 五日共用：右侧现价快照 + 涨停/炸板封单卡片，均为真实接口数据 */
+  /** 分时 / K线弹窗顶部行情条：价格 + 市值 / 估值快照（缺失显示 —，不臆造） */
+  function smQuoteHeadHtml(q) {
+    const num = v => (v === null || v === undefined || !Number.isFinite(Number(v))) ? null : Number(v);
+    const pc = num(q.pct), cls = pc > 0 ? 'up' : pc < 0 ? 'down' : '';
+    const cap = v => { const x = num(v); return x === null ? '—' : N(x, 1) + '亿'; };
+    const ratio = v => { const x = num(v); return x === null ? '—' : N(x); };
+    return '<span class="sm-price ' + cls + '">' + N(q.price) + '</span>' +
+      '<span class="sm-pct ' + cls + '">' + (pc === null ? '—' : (pc > 0 ? '+' : '') + N(pc) + '%') + '</span>' +
+      '<span class="sm-meta">总市值 ' + cap(q.totalCap) + '</span>' +
+      '<span class="sm-meta">流通 ' + cap(q.floatCap) + '</span>' +
+      '<span class="sm-meta">市盈率(动) ' + ratio(q.pe) + '</span>' +
+      '<span class="sm-meta">市净率 ' + ratio(q.pb) + '</span>' +
+      (num(q.turnover) !== null ? '<span class="sm-meta">换手 ' + N(q.turnover, 1) + '%</span>' : '');
+  }
+
   function smQuoteSealSide(q, seal) {
     const money = v => (v === null || v === undefined || !Number.isFinite(Number(v))) ? '—'
       : Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(2) + '亿'
@@ -5815,6 +5830,10 @@
       ['现价', N(q.price), qcls2],
       ['涨跌', num(q.change) === null ? '—' : (num(q.change) > 0 ? '+' : '') + N(q.change), qcls2],
       ['涨幅', signPct(q.pct), qcls2],
+      ['总市值', num(q.totalCap) === null ? '—' : N(q.totalCap, 1) + '亿', ''],
+      ['流通市值', num(q.floatCap) === null ? '—' : N(q.floatCap, 1) + '亿', ''],
+      ['市盈率(动)', num(q.pe) === null ? '—' : N(q.pe), ''],
+      ['市净率', num(q.pb) === null ? '—' : N(q.pb), ''],
       ['今开', N(q.open), devCls(q.open)],
       ['昨收', N(q.prevClose), ''],
       ['最高', N(q.high), devCls(q.high)],
@@ -6089,6 +6108,9 @@
       const md = hist ? (S.chart.histMinute || {}) : (j.minute || {});
       const rows = md.rows || [];
       const q = j.quote || {};
+      $('smQuote').innerHTML = hist
+        ? '<span class="sm-meta">历史分时 · 当前时点的市值 / PE / PB 不适用于该交易日，已隐藏</span>'
+        : smQuoteHeadHtml(q);
       [...document.querySelectorAll('.sm-tab')].forEach(b => b.classList.toggle('active', b.dataset.period === per));
       const trading = isTradingNow();
       $('smSource').textContent = (hist ? '历史分时 · ' : '分时 · ') + E(md.source || '来源不可用') + (md.date ? ' · 交易日 ' + E(String(md.date)) : '') +
@@ -6127,11 +6149,12 @@
         smSetFoot('<div class="note-box"><b>历史分时口径：</b>数据来自<b>' + srcName + '</b>，精度 <b>' + iv + '</b>。' +
           '最近 5 个交易日为腾讯 1 分钟线；更早日期回退东方财富 5 分钟线（约 1 个月），' + availTip + '更早数据公开接口无法取得，系统不伪造。' +
           '展示的是 <b>' + E(String(md.date || S.chart.histDate)) + '</b> 当日完整分时走势；均价线＝累计成交额 ÷ 累计成交量。' +
-          '<br><b>不适用历史日的数据：</b>封单快照与当日资金均为实时接口数据，无法回溯到该日，已隐藏；历史模式下不画竞价虚线、改用该日首分钟价为基准。' +
+          '<br><b>不适用历史日的数据：</b>封单快照、当日资金与市值 / PE / PB 均为实时接口数据，无法回溯到该日，已隐藏；历史模式下不画竞价虚线、改用该日首分钟价为基准。' +
           '<br>' + (md.granularity === 5 ? '5 分钟线每根为该 5 分钟收盘价与区间成交量，走势与 1 分钟一致，但不及后者细腻。' : '分钟级数据，不是逐笔成交，不构成投资建议。') + '</div>');
       } else {
         smSetFoot('<div class="note-box">分时数据来自腾讯证券公开接口（每分钟价格 / 成交量 / 成交额）；均价线＝累计成交额 ÷ 累计成交量，与行情软件口径一致。' +
           '<br><b>封单：</b>' + (seal ? '东方财富' + (seal.kind === 'dt' ? '跌停' : seal.kind === 'zb' ? '炸板' : '涨停') + '池 ' + E(String(seal.date || '')) + ' 快照（封单额 / 占流通市值 / ' + (seal.kind === 'dt' ? '首封跌停 / 撬板次数 / 连续跌停天数' : '首封 / 炸板次数') + '），随分时同步刷新；是池内快照，不是逐笔或分钟连续封单曲线。' : '该股当日未进入涨停 / 炸板 / 跌停池，故无封单快照。') +
+          '<br><b>市值 / 估值：</b>总市值 / 流通市值（亿元）与 PE(动) / PB 为腾讯证券实时快照，仅代表当前时点；历史分时下隐藏。' +
           '<br><b>当日资金：</b>' + E(fn.caliber || '主力净额=超大单+大单（东方财富日线资金流口径）') + '，与下方日K资金柱同口径。' +
           (trading
             ? '<b>当前为交易时段，每 12 秒自动重拉分时</b>；盘后自动停止。'
@@ -6155,6 +6178,7 @@
       const md = j.multiDay || {};
       const q = j.quote || {};
       const seal = j.seal || null;
+      $('smQuote').innerHTML = smQuoteHeadHtml(q) + '<span class="sm-meta">（当前快照）</span>';
       const days = md.days || [];
       const approxCnt = days.filter(d => !(Number(d.prevClose) > 0)).length;
       [...document.querySelectorAll('.sm-tab')].forEach(b => b.classList.toggle('active', b.dataset.period === per));
@@ -6167,7 +6191,7 @@
       smSetFoot('<div class="note-box"><b>五日分时口径：</b>连续展示最近 <b>' + days.length + '</b> 个交易日的 1 分钟分时（腾讯证券），' +
         '每天以<b>各自昨收</b>（取日K前一交易日收盘）为基准换算涨跌幅，故横轴 5 天纵向可比、段间不连线；红色为昨收之上、绿色为昨收之下，成交量按各日独立刻度。' +
         (approxCnt ? '<b class="warn">' + approxCnt + ' 天昨收取日K失败，已用当日首分钟价兜底</b>，该日涨跌幅基准可能有偏差。' : '') +
-        '<br><b>右侧快照 / 封单：</b>现价与封单为<b>最新交易日</b>的实时数据，不适用于历史各日；五日图仅用于对比多日日内形态，不构成投资建议。</div>');
+        '<br><b>右侧快照 / 封单：</b>现价、市值 / PE / PB 与封单为<b>最新交易日</b>的实时数据，不适用于历史各日；五日图仅用于对比多日日内形态，不构成投资建议。</div>');
       return;
     }
     const series = j[per] || {};
@@ -6176,11 +6200,7 @@
     const q = j.quote || {};
     const pc = q.pct;
     const qcls = pc > 0 ? 'up' : pc < 0 ? 'down' : '';
-    $('smQuote').innerHTML =
-      '<span class="sm-price ' + qcls + '">' + N(q.price) + '</span>' +
-      '<span class="sm-pct ' + qcls + '">' + (pc === null || pc === undefined ? '—' : (pc > 0 ? '+' : '') + N(pc) + '%') + '</span>' +
-      (q.floatCap ? '<span class="sm-meta">流通 ' + E(CAP(q.floatCap)) + '</span>' : '') +
-      (q.turnover !== null && q.turnover !== undefined ? '<span class="sm-meta">换手 ' + N(q.turnover, 1) + '%</span>' : '');
+    $('smQuote').innerHTML = smQuoteHeadHtml(q);
     // tab 高亮
     [...document.querySelectorAll('.sm-tab')].forEach(b => b.classList.toggle('active', b.dataset.period === per));
     const adj = series.adjusted === false ? '不复权' : (series.adjusted ? '前复权' : '');
