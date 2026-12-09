@@ -73,11 +73,11 @@
   function ladderMarksSave() {
     try { localStorage.setItem(LADDER_MARKS_KEY, JSON.stringify(S.ladderMarks)); } catch (e) { /* 隐私模式下忽略 */ }
   }
-  /* ── 连板天梯地位口径：行业（东财行业归属）/ 概念（新浪概念成分，与概念主线同源） ── */
-  const LADDER_SCOPE_KEY = 'stockhy_ladder_role_scope_v1';
+  /* ── 连板天梯地位口径：概念（新浪概念成分，与概念主线同源，默认）/ 行业（东财行业归属，可手动切回） ── */
+  const LADDER_SCOPE_KEY = 'stockhy_ladder_role_scope_v2';
   function ladderScopeLoad() {
-    try { return localStorage.getItem(LADDER_SCOPE_KEY) === 'concept' ? 'concept' : 'industry'; }
-    catch (e) { return 'industry'; }
+    try { return localStorage.getItem(LADDER_SCOPE_KEY) === 'industry' ? 'industry' : 'concept'; }
+    catch (e) { return 'concept'; }
   }
   function ladderScopeSave() {
     try { localStorage.setItem(LADDER_SCOPE_KEY, S.ladderRoleScope); } catch (e) { /* 隐私模式下忽略 */ }
