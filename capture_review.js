@@ -63,13 +63,14 @@ function waitForHttp(port, timeoutMs) {
   });
 }
 
-function runChrome(chrome, url, png) {
+function runChrome(chrome, url, png, scale) {
   return new Promise((resolve, reject) => {
     const profile = path.join(os.tmpdir(), 'stockhy-shot-' + Date.now());
     const args = [
       '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
       '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
       '--disable-extensions', '--user-data-dir=' + profile,
+      '--force-device-scale-factor=' + scale,
       '--virtual-time-budget=30000',
       '--window-size=1280,4200',
       '--screenshot=' + png,
@@ -89,6 +90,8 @@ function runChrome(chrome, url, png) {
 async function captureReview(opts) {
   const o = opts || {};
   const out = o.output || OUT;
+  // 设备像素比：默认 2（输出约 2560px 宽），放大镜也清晰；可用环境变量 SHOT_SCALE 覆盖
+  const scale = Math.max(1, Math.min(4, Number(o.scale || process.env.SHOT_SCALE || 2) || 2));
   const chrome = findChrome();
   if (!chrome) throw new Error('未找到 Chrome / Edge 浏览器，无法截图');
   const port = await freePort();
@@ -102,8 +105,8 @@ async function captureReview(opts) {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (fs.existsSync(out)) fs.unlinkSync(out);
     const url = 'http://127.0.0.1:' + port + '/?tab=review';
-    const size = await runChrome(chrome, url, out);
-    return { path: out, size };
+    const size = await runChrome(chrome, url, out, scale);
+    return { path: out, size, scale };
   } finally {
     try { srv.kill(); } catch (e) { /* 已退出 */ }
   }
@@ -111,7 +114,7 @@ async function captureReview(opts) {
 
 if (require.main === module) {
   captureReview().then(r => {
-    console.log('SHOT_OK ' + r.path + ' ' + r.size + ' bytes');
+    console.log('SHOT_OK ' + r.path + ' ' + r.size + ' bytes scale=' + r.scale);
   }).catch(e => {
     console.error('SHOT_FAIL ' + (e && e.message || e));
     process.exit(1);
