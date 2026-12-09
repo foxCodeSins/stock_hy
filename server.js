@@ -17,6 +17,7 @@ const ds = require('./lib/datasource');
 const an = require('./lib/analytics');
 const py = require('./lib/pinyin');
 const mailer = require('./lib/mailer');
+const { captureReview } = require('./capture_review');
 
 // 默认 8899：8787 常与其它本地服务冲突；可用环境变量 PORT 覆盖
 // 若目标端口被占用，启动时自动顺延到下一个可用端口（最多 15 次），并在控制台打印实际地址
@@ -2436,9 +2437,12 @@ const server = http.createServer(async (req, res) => {
       if (bad) return sendJson(res, { error: bad }, 400);
       try {
         const d = await getDashboard({}, false);
-        const mail = mailer.buildReviewMail(d);
+        let shot = '';
+        try { shot = (await captureReview()).path; }
+        catch (e) { console.warn('复盘页截图失败，仅发送文字版：' + String(e && e.message || e)); }
+        const mail = mailer.buildReviewMail(d, { reviewShot: shot });
         const r = await mailer.sendMail(cfg, mail);
-        return sendJson(res, { ok: true, ...r, basedOn: { poolDate: d.meta.poolDate, generatedAt: d.meta.generatedAt } });
+        return sendJson(res, { ok: true, ...r, withShot: mail.inlineImages.length > 0, basedOn: { poolDate: d.meta.poolDate, generatedAt: d.meta.generatedAt } });
       } catch (e) { return sendJson(res, { error: '复盘计划邮件发送失败：' + String(e && e.message || e) }, 502); }
     }
     // 全球指数独立实时通道：不受 A 股交易时段 / dashboard 缓存限制，供前端单独高频刷新
