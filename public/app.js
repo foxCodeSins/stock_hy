@@ -1093,7 +1093,7 @@
           dragonRow(t) +
           '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
           '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
-          (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（新浪财经板块行情）</p>' : '') +
+          (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%，领涨 ' + E(t.boardRef.leaderName) + '（' + E(t.boardRef.source || '板块行情') + '）</p>' : '') +
           '</div>'
         ).join('') || '<div class="empty">' + (themeIsHistory ? '该交易日无涨停题材分组数据' : '当前无涨停题材分组数据') + '</div>');
 
@@ -1110,7 +1110,7 @@
             '<p><b>阶段依据：</b>' + E(t.stageBasis) + '</p>' +
             '<p style="margin-top:5px"><b>持续性：</b>' + E(t.outlookBasis) + '</p>' +
             '<p style="margin-top:5px"><b>概念成分：</b>' + E((t.memberNames || []).join('、')) + '（跨行业，' + E(conceptBasis) + '）</p>' +
-            (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%（新浪财经板块行情）</p>' : '') +
+            (t.boardRef ? '<p style="margin-top:5px"><b>板块参照：</b>' + E(t.boardRef.name) + ' ' + (t.boardRef.pct > 0 ? '+' : '') + N(t.boardRef.pct) + '%（' + E(t.boardRef.source || '板块行情') + '）</p>' : '') +
             '</div>'
           ).join('')
         : '<div class="empty">' + (themeIsHistory ? '该交易日概念主线证据不足（无 ≥2 只成分股同时涨停）' : '当日涨幅居前的概念板块中，未出现 ≥2 只成分股同时涨停（概念主线证据不足）') + '</div>');
