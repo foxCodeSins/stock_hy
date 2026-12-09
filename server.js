@@ -1644,6 +1644,9 @@ async function getBacktest(query, force) {
 const EDGE_DAYS_OPTIONS = [15, 30, 60, 90];
 const EDGE_DAYS_DEFAULT = 60;
 const edgeStatsCache = createCache(600000);
+// 历史天梯：强制重拉池的短缓存、截至该日的「历史优势组合」晋级率统计缓存
+const ladderPoolRefreshCache = new Map();
+const ladderHistEdgeCache = new Map();
 function edgeDaysOf(days) {
   const n = Math.floor(Number(days));
   return Number.isFinite(n) && n > 0 ? Math.min(90, Math.max(5, n)) : EDGE_DAYS_DEFAULT;
@@ -2572,14 +2575,46 @@ const server = http.createServer(async (req, res) => {
       const hist = await ds.getPoolFullHistory(15, true).catch(() => ({ dates: [], byDate: {} }));
       const dates = (hist.dates || []).map(x => x.date);
       const wanted = /^\d{8}$/.test(q.date || '') ? q.date : (dates[0] || null);
-      const zt = ((wanted && (hist.byDate[wanted] || {}).zt) || []).slice();
-      const zb = (wanted && (hist.byDate[wanted] || {}).zb) || [];
-      const dt = (wanted && (hist.byDate[wanted] || {}).dt) || [];
-      // 历史回放标记：只用截至该日的历史窗口统计概率，不含该日之后的任何结果，避免未来函数
       const idx = dates.indexOf(wanted);
+      const nextDate = idx > 0 ? dates[idx - 1] : null;
+      /* 数据完整性修复：东财历史涨停池偶发返回不完整快照（同一日期家数可差一半以上），
+         若被 10 分钟缓存吃下，历史天梯会把「次日实际涨停」误判成未再涨停。
+         对当前查看日与其下一交易日强制重拉一次，并与原缓存按 code 取并集（不直接替换，
+         避免单次请求抖动反而丢票）；2 分钟短缓存，避免反复切换日期打上游。 */
+      const byDate = Object.assign({}, hist.byDate);
+      const mergePools = (base, fresh) => {
+        const m = new Map();
+        (base || []).forEach(x => { if (x && x.code) m.set(x.code, x); });
+        (fresh || []).forEach(x => {
+          if (!x || !x.code) return;
+          const old = m.get(x.code);
+          if (!old || (Number(x.boards) || 1) > (Number(old.boards) || 1)) m.set(x.code, x);
+        });
+        return [...m.values()];
+      };
+      for (const d of [wanted, nextDate]) {
+        if (!d) continue;
+        const hit = ladderPoolRefreshCache.get(d);
+        let fresh = hit && Date.now() - hit.at < 120000 ? hit.value : null;
+        if (!fresh) {
+          fresh = await ds.refreshEMPoolDay(d).catch(() => null);
+          if (fresh) ladderPoolRefreshCache.set(d, { at: Date.now(), value: fresh });
+        }
+        if (!fresh) continue;
+        const base = byDate[d] || {};
+        byDate[d] = {
+          zt: mergePools(base.zt, fresh.zt),
+          zb: mergePools(base.zb, fresh.zb),
+          dt: mergePools(base.dt, fresh.dt)
+        };
+      }
+      const zt = ((wanted && (byDate[wanted] || {}).zt) || []).slice();
+      const zb = (wanted && (byDate[wanted] || {}).zb) || [];
+      const dt = (wanted && (byDate[wanted] || {}).dt) || [];
+      // 历史回放标记：只用截至该日的历史窗口统计概率，不含该日之后的任何结果，避免未来函数
       const histUpTo = idx >= 0
-        ? { dates: (hist.dates || []).slice(idx), byDate: hist.byDate, source: hist.source }
-        : hist;
+        ? { dates: (hist.dates || []).slice(idx), byDate, source: hist.source, note: hist.note }
+        : Object.assign({}, hist, { byDate });
       const dayPools = { zt, zb, dt, date: wanted };
       // 概念口径：历史日优先取当日同花顺涨停原因标签，新浪概念成分补充；两者都失败时保留空映射
       const conceptMapInfo = await buildLadderConceptMap().catch(() => ({ map: {}, boardCount: 0, names: [] }));
@@ -2603,11 +2638,34 @@ const server = http.createServer(async (req, res) => {
           factors: seed.factors, note: seed.note, asOf: wanted
         };
       } catch (e) { console.warn('[ladder] 首板种子标记失败：' + e.message); }
+      /* 历史回放的「历史优势组合」晋级率：按截至该日的窗口单独重算，不再套用今日实时统计，
+         避免角标概率引用该日之后的数据（未来函数），也避免与历史当天显示的数字对不上。 */
+      let histEdge = null;
+      if (idx >= 0 && wanted) {
+        const hit = ladderHistEdgeCache.get(wanted);
+        if (hit && Date.now() - hit.at < 600000) histEdge = hit.value;
+        else {
+          try {
+            const st = an.dragonEdgeStats(histUpTo, { days: Math.max(1, (hist.dates || []).length - idx), maxCandidates: 200, minSample: 5 });
+            histEdge = {
+              available: st.available, window: st.window, total: st.total,
+              combos: st.combos, byRole: st.byRole, byDtype: st.byDtype,
+              marks: st.marks, solidMarks: st.solidMarks, smallMarks: st.smallMarks,
+              markRule: st.markRule, minSample: st.minSample, minDashSample: st.minDashSample,
+              method: st.method, note: st.note
+            };
+            ladderHistEdgeCache.set(wanted, { at: Date.now(), value: histEdge });
+          } catch (e) { console.warn('[ladder] 截至该日晋级率统计失败：' + e.message); }
+        }
+      }
       const edgeSnapshot = getEdgeStatsSnapshot(q.edgeDays);
-      try { dragonEdges = an.dragonEdgeMarks(dayPools, histUpTo, edgeSnapshot && edgeSnapshot.marks, edgeSnapshot && edgeSnapshot.smallMarks); }
+      const edgeMarks = histEdge ? histEdge.marks : (edgeSnapshot && edgeSnapshot.marks);
+      const edgeSmall = histEdge ? histEdge.smallMarks : (edgeSnapshot && edgeSnapshot.smallMarks);
+      try { dragonEdges = an.dragonEdgeMarks(dayPools, histUpTo, edgeMarks, edgeSmall); }
       catch (e) { console.warn('[ladder] 历史优势组合标记失败：' + e.message); }
-      // 严重异动标记：历史回放只用到该日（含）的日K，不引入该日之后的行情，避免未来函数
-      let severeMarks = {};
+      // 严重异动标记：历史回放只用到该日（含）的日K，不引入该日之后的行情，避免未来函数。
+      // 同一批日K同时用于次日晋级的事后校验（D+1 已发生事实，不参与当日任何概率标记）。
+      let severeMarks = {}, klineByCode = {};
       try {
         const wantedIso = /^\d{8}$/.test(String(wanted)) ? String(wanted).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : '';
         const sevCodes = zt.map(x => String(x.code || '')).filter(c => /^\d{6}$/.test(c));
@@ -2615,17 +2673,32 @@ const server = http.createServer(async (req, res) => {
         sevCodes.forEach((c, i) => {
           const d = sevKlines[i];
           if (!d || !Array.isArray(d.rows)) return;
+          klineByCode[c] = d.rows;
           const upto = d.rows.filter(r => String(r.date || '').slice(0, 10) <= wantedIso);
           const sev = an.severeVolatilityForecast({ rows: upto, source: d.source, adjusted: d.adjusted }, zt.find(x => String(x.code) === c) || {});
           if (['triggered', 'imminent', 'near'].indexOf(sev.level) >= 0) severeMarks[c] = sev;
         });
       } catch (e) { console.warn('[ladder] 严重异动标记失败：' + e.message); }
-      // 次日实际晋级结果：概率标记只用截至该日的数据，这里用已发生的 D+1 事实逐股对照。
-      // 口径与 dragonReview 一致：仍涨停且连续板数增加=晋级；仍涨停=持平；炸板池=炸板；否则未再涨停。
-      const nextDate = idx > 0 ? dates[idx - 1] : null;
-      const nextZt = nextDate ? (((hist.byDate[nextDate] || {}).zt) || []) : [];
+      /* 次日实际晋级结果：概率标记只用截至该日的数据，这里用已发生的 D+1 事实逐股对照。
+         口径与 dragonReview 一致：仍涨停且连续板数增加=晋级；仍涨停=持平；炸板池=炸板；否则未再涨停。
+         再用腾讯前复权日K独立校验 D+1 是否收盘涨停：涨停池缺票 / 连板数口径异常时按日K补正为晋级，
+         并如实标注来源；池判定为晋级但日K不涨停时标注冲突（仍以涨停池为准，不静默改数）。 */
+      const nextZt = nextDate ? ((byDate[nextDate] || {}).zt || []) : [];
       const nextMap = new Map(nextZt.map(x => [x.code, Number(x.boards) || 1]));
-      const nextBroken = new Set((((hist.byDate[nextDate] || {}).zb) || []).map(x => x.code));
+      const nextBroken = new Set(((byDate[nextDate] || {}).zb || []).map(x => x.code));
+      const nextIso = nextDate ? String(nextDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : '';
+      const ztTolerance = x => {
+        const c = String(x.code || '');
+        if (x.isST || /ST/i.test(x.name || '')) return 4.7;
+        return /^(300|301|688|689)/.test(c) ? 19.2 : (/^(8|4|920)/.test(c) ? 29.2 : 9.5);
+      };
+      const klinePctOf = code => {
+        const rows = klineByCode[String(code)] || [];
+        const i = rows.findIndex(r => String(r.date || '').slice(0, 10) === nextIso);
+        if (i <= 0 || !rows[i - 1].close) return null;
+        const p = (rows[i].close / rows[i - 1].close - 1) * 100;
+        return Number.isFinite(p) ? +p.toFixed(2) : null;
+      };
       const resultMeta = {
         promoted: { result: 'promoted', label: '晋级', cls: 'red' },
         held: { result: 'held', label: '连板数持平', cls: 'blue' },
@@ -2637,15 +2710,28 @@ const server = http.createServer(async (req, res) => {
       zt.forEach(x => {
         const nb = nextMap.get(x.code);
         const curB = Number(x.boards) || 1;
-        const key = !nextDate ? 'pending'
+        let key = !nextDate ? 'pending'
           : (nb !== undefined && nb > curB) ? 'promoted'
           : (nb !== undefined) ? 'held'
           : nextBroken.has(x.code) ? 'broken' : 'dropped';
+        let nextBoards = nb === undefined ? null : nb;
+        let source = 'pool', note = '';
+        const kPct = klinePctOf(x.code);
+        const klineZt = kPct !== null && kPct >= ztTolerance(x);
+        if (nextDate && klineZt && key !== 'promoted') {
+          // 真实日K确认 D+1 收盘涨停：连续涨停必然连板数 +1，池缺票 / 炸板回封 / 连板数持平一律补正
+          key = 'promoted';
+          nextBoards = nb === undefined ? curB + 1 : Math.max(nb, curB + 1);
+          source = 'kline';
+          note = nb === undefined ? '次日涨停池缺票，按真实日K补正' : '连板数口径异常，按真实日K补正';
+        } else if (nextDate && kPct !== null && key === 'promoted' && !klineZt) {
+          note = '涨停池与真实日K不一致，暂以涨停池为准';
+        }
         const m = resultMeta[key];
         nextResults[x.code] = {
           result: m.result, label: m.label, cls: m.cls,
-          nextDate, nextBoards: nb === undefined ? null : nb,
-          prevBoards: curB
+          nextDate, nextBoards, prevBoards: curB,
+          klinePct: kPct, source, note
         };
       });
       const markedZt = zt.map(x => Object.assign({}, x, {
@@ -2657,13 +2743,17 @@ const server = http.createServer(async (req, res) => {
       }));
       return sendJson(res, {
         date: wanted, dates: dates.map(d => {
-          const row = hist.byDate[d] || {};
+          const row = byDate[d] || {};
           return { date: d, count: (row.zt || []).length, dtCount: (row.dt || []).length };
         }),
         zt: markedZt, zbCount: zb.length, dt, firstBoardSeed: seedStat,
+        edgeStats: histEdge,
         conceptMap,
         conceptMapNote: '历史概念标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '），新浪当前概念成分（' + (conceptMapInfo.boardCount || 0) + ' 个候选板块）补充；若该日原因不可用，则仅保留当前成分口径，已如实标注。',
-        nextDate, source: ds.SOURCE_META.emPool.label, asOf: new Date().toISOString()
+        nextDate,
+        poolIntegrityNote: '东财历史涨停池偶发返回不完整快照；当前查看日与下一交易日已强制重拉并与缓存按代码取并集，避免漏票。',
+        nextResultNote: '次日实际结果以 D+1 涨停池 / 炸板池为准，并用腾讯前复权日K独立校验：池缺票或连板数口径异常时按真实日K补正为晋级（角标提示「已按真实日K补正」）；池判定晋级但日K不涨停时标注冲突、仍以涨停池为准。概率标记只用截至该日的数据，D+1 数据仅作事后验证。',
+        source: ds.SOURCE_META.emPool.label, asOf: new Date().toISOString()
       });
     }
     if (u.pathname === '/api/fundflow') return sendJson(res, await ds.getFundFlow());

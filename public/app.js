@@ -905,7 +905,9 @@
       const lineLabel = scopeIsConcept
         ? ((roleInfo && roleInfo.concept) || conceptNames[0] || '概念未覆盖')
         : (x.industry || '未分类');
-      const edge = dgEdgeOf(x.dragonEdge);
+      // 历史回放的晋级率用服务端「截至该日」重算的统计，避免套用今日实时统计造成数字对不上
+      const edgeStatsForDay = ladderIsHistory ? (S.ladderData.edgeStats || null) : null;
+      const edge = dgEdgeOf(x.dragonEdge, edgeStatsForDay);
       // 累计板型：东财 zttj 口径「近 N 日涨停 M 次」。反包票连续板数被低估，单独标出 N天M板（与明日龙头 boardLabelOf 同口径）
       const bNow = Number(x.boards) || 1;
       const cumB = Number(x.statCount) || bNow, cumD = Number(x.statDays) || 0;
@@ -936,19 +938,23 @@
       const hasProbMark = !!(seed || x.cumRate || edge);
       const showResult = !!(nr && hasProbMark && nr.result !== 'pending');
       const resultTag = showResult
-        ? '<span class="em-next tag ' + nr.cls + '" title="' + E(String(nr.nextDate || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + ' 实际：' + nr.label + '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）') + '">' + E(nr.label) + '</span>'
+        ? '<span class="em-next tag ' + nr.cls + '" title="' + E(String(nr.nextDate || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + ' 实际：' + nr.label + '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' +
+          (nr.klinePct === null || nr.klinePct === undefined ? '' : ' · 真实日K ' + nr.klinePct + '%') +
+          (nr.note ? ' · ' + nr.note : '')) + '">' + E(nr.label) + (nr.note ? '<i class="em-next-fix">*</i>' : '') + '</span>'
         : '';
       const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 新浪概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
         (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
         (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
-          '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' : '') +
+          '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' +
+          (nr.klinePct === null || nr.klinePct === undefined ? '' : '，真实日K ' + nr.klinePct + '%') +
+          (nr.note ? '，' + nr.note : '') : '') +
         (sev && sevLabels[sev.level] ? '\n严重异动：' + sevLabels[sev.level] + '，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
           '，距 +100% 还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（近似口径，非交易所认定）' : '') +
         (cumLabel ? '\n累计板型：' + cumLabel + '（近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow +
           ' 板；属反包 / 断板再板，非连续 ' + cumB + ' 连板）' : '') +
         (cumLabel && x.cumRate ? '\n反包晋级率：同类反包票（' + x.cumRate.tier + '）历史次日继续晋级 ' + x.cumRate.rate +
           '%（样本 n=' + x.cumRate.n + '，按累计涨停次数分档回测）' : '') +
-        (edge ? '\n历史优势组合：' + dgEdgeTitle(edge) : '') +
+        (edge ? '\n历史优势组合：' + dgEdgeTitle(edge, edgeStatsForDay) : '') +
         (seed ? '\n首板种子：' + seed.label + '，历史晋级 ' + seed.prob + '% / 成龙 ' + seed.dragonProb +
           '%（命中 ' + seed.score + ' 项：' + seed.reasons.join('、') + '）' : '');
       const cumTag = cumLabel
@@ -1239,13 +1245,14 @@
         E(String(S.ladderDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + ' 的' + (S.ladderKind === 'dt' ? '跌停' : '涨停') + '池（来源：' + E(S.ladderData.source || '东方财富') +
         '），分层与板块标注按当日结构判定；' + ((S.ladderMarks.seed || S.ladderMarks.edge) ? '彩色边框与 ★ 角标由该日及之前的数据单独计算，不使用今日回测结果。' : '') +
         '带概率标记的个股卡片下方标出<b>次日实际结果</b>（晋级 / 持平 / 炸板 / 未再涨停），用于与当时的概率对照，是已发生的事实、事后验证不构成任何预测能力证明。' +
+        '次日结果已用真实日K独立校验：涨停池漏票或连板数口径异常按日K补正（角标带 * 提示），池与日K冲突时如实标注；当前查看日与次日涨停池均已重拉取并集，避免漏票。' +
         '<b>这是已发生的历史行情，不是今日机会。</b></div>' : '') +
       (S.ladderKind === 'dt'
         ? dtSummary +
           '<div class="em-ladder">' + (S.ladderLoading ? '<div class="empty">载入历史天梯…</div>' : (dtTiersHtml || '<div class="empty">当日无跌停标的</div>')) + '</div>' +
           '<div class="note-box">跌停天梯按<b>连续跌停天数</b>分层（东方财富跌停池 days 字段）：N 连跌 &gt; … &gt; 2 连跌 &gt; 首日跌停，越靠上连续跌停越久、负反馈越极端；同层内按<b>封单强度</b>（封单额 / 流通市值）由高到低排列，封单越大越难撬板。<b class="dt-tier-mark-inline">连续跌停最深</b>标出当日连跌天数最多的层级。<b class="warn">最多跌停板块</b>按东方财富行业归属统计家数，家数 ≥2 且并列居首时标注；跌停个股无稳定的概念题材映射，故不臆测题材。数据：东方财富跌停池，交易日 ' + E(m.poolDate || '—') + '。</div>'
         : '<div class="em-ladder">' + (S.ladderLoading ? '<div class="empty">载入历史天梯…</div>' : (tiersHtml || '<div class="empty">当日无连板梯队数据</div>')) + '</div>' +
-          (S.ladderMarks.edge ? dgEdgeLegendCard(true) : '') +
+          (S.ladderMarks.edge ? dgEdgeLegendCard(true, ladderIsHistory ? (S.ladderData.edgeStats || null) : null) : '') +
           (S.ladderMarks.seed ? seedLegendCard(ladderIsHistory ? (S.ladderData.firstBoardSeed || null) : d.firstBoardSeed, ladderIsHistory) : '') +
           (S.ladderMarks.severe ? '<div class="note-box" style="margin:0 0 8px"><b>严重异动标记</b>（与「明日龙头」同口径）：按真实日K算近 10 个交易日累计涨幅距交易所严重异常波动常见阈值 +100% 还差几个涨停——' +
             '<b style="color:#b91c1c">已达严重异动</b>（10 日累计≥+100%）、<b style="color:#b91c1c">即将严重异动</b>（再涨 1 个涨停即达）、<span style="color:#c2620f">临近严重异动</span>（再涨 2 个涨停）。' +
@@ -2550,34 +2557,40 @@
   const edgeTone = rate => EDGE_TONES.find(t => (Number(rate) || 0) >= t.min) || EDGE_TONES[EDGE_TONES.length - 1];
   const EDGE_ROLES = ['空间板', '累计板龙', '题材龙', '卡位股', '容量中军', '孤立涨停', '后排/补涨'];
   const EDGE_DTYPES = ['一致加速', '良性分歧', '分歧偏弱', '恶性分歧', '中性'];
-  const edgeStatOf = key => (S.edgeStats && S.edgeStats.combos && S.edgeStats.combos[key]) || null;
-  const edgeRateText = key => {
-    const c = edgeStatOf(key);
+  /* st 为「截至该日重算」的晋级率统计（历史回放由 /api/ladder 下发）；不传则用今日实时统计。 */
+  const edgeStatOf = (key, st) => {
+    const s = st || S.edgeStats;
+    return (s && s.combos && s.combos[key]) || null;
+  };
+  const edgeRateText = (key, st) => {
+    const c = edgeStatOf(key, st);
     return c && c.rate !== null && c.rate !== undefined ? Number(c.rate).toFixed(1) + '%' : '—';
   };
-  function dgEdgeOf(x) {
+  function dgEdgeOf(x, st) {
     if (!x) return null;
+    const s = st || S.edgeStats;
     const key = String(x.role || '') + '|' + String(x.dtype || '');
-    const marks = (S.edgeStats && S.edgeStats.marks) || [];
+    const marks = (s && s.marks) || [];
     if (marks.indexOf(key) < 0) return null;
-    const c = edgeStatOf(key);
+    const c = edgeStatOf(key, s);
     if (!c) return null;
-    const small = c.smallSample || ((S.edgeStats && S.edgeStats.smallMarks || []).indexOf(key) >= 0);
+    const small = c.smallSample || (((s && s.smallMarks) || []).indexOf(key) >= 0);
     const tone = edgeTone(c.rate);
     return {
       key, cls: tone.cls + (small ? ' dashed' : ''), dashed: small, color: tone.color, bg: tone.bg,
       label: String(x.role) + '+' + String(x.dtype),
-      rate: edgeRateText(key), n: c.n || 0
+      rate: edgeRateText(key, s), n: c.n || 0, historical: !!st
     };
   }
   function dgEdgeStyle(edge) {
     return '--edge:' + edge.color + ';--edge-bg:' + edge.bg;
   }
-  function dgEdgeTitle(edge) {
-    const c = edgeStatOf(edge.key), w = S.edgeStats && S.edgeStats.window;
-    return '实时统计：' + edge.label + ' 晋级率 ' + edge.rate +
+  function dgEdgeTitle(edge, st) {
+    const s = st || S.edgeStats;
+    const c = edgeStatOf(edge.key, s), w = s && s.window;
+    return (st ? '截至该日统计' : '实时统计') + '：' + edge.label + ' 晋级率 ' + edge.rate +
       (c ? '（n=' + c.n + '，' + (c.promoted || 0) + ' 次晋级）' : '（统计载入中）') +
-      (edge.dashed ? ' · 样本不足 ' + ((S.edgeStats && S.edgeStats.minSample) || 8) + '，虚线仅供参考' : '') +
+      (edge.dashed ? ' · 样本不足 ' + ((s && s.minSample) || 8) + '，虚线仅供参考' : '') +
       (w ? ' · 窗口 ' + String(w.from || '') + '~' + String(w.to || '') : '') +
       '；仅为历史样本，不代表未来收益';
   }
@@ -2612,19 +2625,21 @@
     if (pending !== null && pending !== S.edgeDays) changeEdgeDays(pending);
   }
   function refreshEdgeLegend() {
-    document.querySelectorAll('.dg-edge-legend-root').forEach(root => {
+    // 历史回放的图例是「截至该日」静态统计，不随实时统计窗口切换刷新
+    document.querySelectorAll('.dg-edge-legend-root:not([data-hist="1"])').forEach(root => {
       root.innerHTML = edgeLegendInner(root.getAttribute('data-compact') === '1');
     });
   }
   /** 实时统计卡片：列出所有「地位 × 一致分歧状态」组合的晋级率（无数据时如实提示，不回退固定常量） */
-  function edgeLegendInner(compact) {
-    const st = S.edgeStats;
+  function edgeLegendInner(compact, stArg, noControls) {
+    const st = stArg || S.edgeStats;
+    const ctl = noControls ? '' : edgeDaysControl();
     const head = '<div class="dg-card-head"><h4>历史优势组合 · 彩色边框标记</h4>' +
-      '<span class="small muted">概率由服务端按选定窗口实时统计</span></div>';
+      '<span class="small muted">' + (stArg ? '按该日及之前窗口单独重算（不使用今日回测结果）' : '概率由服务端按选定窗口实时统计') + '</span></div>';
     if (!st || !st.available || !st.combos) {
       const pending = '<div class="small muted">' +
         (S.edgeDaysLoading ? '正在按 ' + S.edgeDays + ' 个交易日窗口统计…（首次需回溯历史涨停池，可能要十几秒）' : '正在统计各组合晋级率…（数据随主看板刷新下发）') +
-        '</div>' + edgeDaysControl();
+        '</div>' + ctl;
       return compact
         ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 彩色边框标记</div>' + pending
         : '<div class="card pad dg-card dg-edge-legend">' + head + pending + '</div>';
@@ -2636,11 +2651,11 @@
     const dtypes = (st.byDtype || []).map(r => String(r.key));
     const roleOrder = EDGE_ROLES.filter(r => roles.indexOf(r) >= 0).concat(roles.filter(r => EDGE_ROLES.indexOf(r) < 0));
     const dtypeOrder = EDGE_DTYPES.filter(d => dtypes.indexOf(d) >= 0).concat(dtypes.filter(d => EDGE_DTYPES.indexOf(d) < 0));
-    let html = '<div class="dg-edge-meta">' + edgeDaysControl() +
-      '<span>实时统计 · 窗口 ' + E(fmtDate(w.from)) + ' ~ ' + E(fmtDate(w.to)) +
+    let html = '<div class="dg-edge-meta">' + ctl +
+      '<span>' + (stArg ? '截至该日统计' : '实时统计') + ' · 窗口 ' + E(fmtDate(w.from)) + ' ~ ' + E(fmtDate(w.to)) +
       ' · ' + (w.countedDays || 0) + ' 个有效交易日 · 共 ' + ((st.total || {}).n || 0) + ' 个候选样本 · 全样本晋级率 ' +
       E((st.total && st.total.rate !== null && st.total.rate !== undefined) ? st.total.rate + '%' : '—') +
-      ' · 每 10 分钟重算</span></div>';
+      (stArg ? ' · 按该日窗口重算' : ' · 每 10 分钟重算') + '</span></div>';
     html += '<div class="dg-edge-matrix-wrap"><table class="dg-edge-matrix"><thead><tr><th>地位 ＼ 状态</th>' +
       dtypeOrder.map(t => '<th>' + E(t) + '</th>').join('') + '</tr></thead><tbody>';
     roleOrder.forEach(role => {
@@ -2670,13 +2685,16 @@
       '%（全样本基准 ' + E((st.markRule || {}).baselineRate !== undefined ? st.markRule.baselineRate : '—') +
       '%，取 30% 与「基准+8 个百分点」的较高者）的组合，不限于「一致加速」；红 / 紫 / 蓝分别对应 ≥45% / ≥35% / ≥30%。' +
       '样本 ≥ ' + minN + ' 用实线，' + E((st.markRule || {}).minDashSample || 3) + '~' + (minN - 1) +
-      ' 次观测用虚线边框（仅供参考），更少样本淡化不标记。角标与本表数值均取自本次实时统计。</div>';
+      ' 次观测用虚线边框（仅供参考），更少样本淡化不标记。' +
+      (stArg ? '角标与本表数值均取自截至该日的窗口统计，历史回放不引用今日回测结果。' : '角标与本表数值均取自本次实时统计。') + '</div>';
     return compact
       ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 彩色边框标记</div>' + html
       : '<div class="card pad dg-card dg-edge-legend">' + head + html + '</div>';
   }
-  function dgEdgeLegendCard(compact) {
-    return '<div class="dg-edge-legend-root" data-compact="' + (compact ? '1' : '0') + '">' + edgeLegendInner(!!compact) + '</div>';
+  function dgEdgeLegendCard(compact, st) {
+    const hist = !!(st && st.available && st.combos);
+    return '<div class="dg-edge-legend-root"' + (hist ? ' data-hist="1"' : '') + ' data-compact="' + (compact ? '1' : '0') + '">' +
+      edgeLegendInner(!!compact, hist ? st : null, hist) + '</div>';
   }
   /** 首板龙头种子：最近回测分档概率图例，挂在连板天梯下方 */
   function seedLegendCard(s, isHistory) {
