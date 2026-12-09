@@ -920,15 +920,15 @@
       // 历史回放的标记由 /api/ladder 按「截至该日」的窗口重新计算，不使用今日回测结果
       const seed = x.seedMark || null;
       let cardCls = 'em-stock' + (cumLabel ? ' em-cum-card' : ''), corner = '', style = '';
-      // 两类★晋级角标/彩色边框统一受「显示晋级标记」开关控制；title 文字信息无论开关都保留
+      // 两类 ★ 次日晋级概率角标 / 彩色边框（预测值，非已晋级）统一受显示开关控制；title 文字信息无论开关都保留
       if (S.ladderMarks.edge && edge) {
         cardCls += ' dg-edge edge-' + E(edge.cls);
-        corner = ' data-edge-corner="★ ' + E(edge.label) + ' ' + E(edge.rate) + '"';
+        corner = ' data-edge-corner="★ 次日晋率 ' + E(edge.rate) + '"';
         style = ' style="' + dgEdgeStyle(edge) + '"';
       }
       if (S.ladderMarks.seed && seed && (seed.tier === 'seed' || seed.tier === 'watch')) {
         cardCls += ' fs-mark fs-' + E(seed.tier);
-        corner = ' data-seed-corner="★ 晋级 ' + E(seed.prob) + '%"';
+        corner = ' data-seed-corner="★ 次日晋率 ' + E(seed.prob) + '%"';
         style = ' style="--fs:' + E(seed.color) + ';--fs-bg:' + E(seed.bg) + '"';
       }
       // 严重异动：交易所严重异常波动阈值距离（10日+100% 再需几个涨停），与明日龙头同口径
@@ -960,8 +960,8 @@
         (cumLabel && x.cumRate ? '\n反包晋级率：同类反包票（' + x.cumRate.tier + '）历史次日继续晋级 ' + x.cumRate.rate +
           '%（样本 n=' + x.cumRate.n + '，按累计涨停次数分档回测）' : '') +
         (edge ? '\n历史优势组合：' + dgEdgeTitle(edge, edgeStatsForDay) : '') +
-        (seed ? '\n首板种子：' + seed.label + '，历史晋级 ' + seed.prob + '% / 成龙 ' + seed.dragonProb +
-          '%（命中 ' + seed.score + ' 项：' + seed.reasons.join('、') + '）' : '');
+        (seed ? '\n首板种子：' + seed.label + '，历史回测次日晋级率 ' + seed.prob + '% / 成龙率 ' + seed.dragonProb +
+          '%（命中 ' + seed.score + ' 项：' + seed.reasons.join('、') + '）· 预测值，非已晋级' : '');
       const cumTag = cumLabel
         ? '<span class="em-cum" title="近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow + ' 板（反包 / 断板再板）' +
           (x.cumRate ? '；同类反包票历史次日晋级 ' + x.cumRate.rate + '%（' + x.cumRate.tier + '，n=' + x.cumRate.n + '）' : '') + '">' +
@@ -1239,10 +1239,10 @@
           E(String(x.date).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + '（' + x.count + ' 涨停 / ' + (x.dtCount || 0) + ' 跌停）</option>').join('')
         : '<option value="' + E(m.poolDate || '') + '">' + E(m.poolDate || '当日') + '</option>') +
       '</select>' +
-      '<label class="check ld-marks" title="控制首板种子卡片的 ★晋级概率角标与彩色边框（设置会记住）">' +
-      '<input type="checkbox" id="showSeedMarks"' + (S.ladderMarks.seed ? ' checked' : '') + '> 种子晋级标记</label>' +
-      '<label class="check ld-marks" title="控制历史优势组合的彩色边框与晋级率角标（设置会记住）">' +
-      '<input type="checkbox" id="showEdgeMarks"' + (S.ladderMarks.edge ? ' checked' : '') + '> 优势组合标记</label>' +
+      '<label class="check ld-marks" title="控制首板种子卡片的 ★次日晋级概率角标与彩色边框（历史回测预测值，非已晋级；设置会记住）">' +
+      '<input type="checkbox" id="showSeedMarks"' + (S.ladderMarks.seed ? ' checked' : '') + '> 种子晋率标记</label>' +
+      '<label class="check ld-marks" title="控制历史优势组合的彩色边框与次日晋级概率角标（历史回测预测值，非已晋级；设置会记住）">' +
+      '<input type="checkbox" id="showEdgeMarks"' + (S.ladderMarks.edge ? ' checked' : '') + '> 优势组合晋率</label>' +
       '<label class="check ld-marks" title="控制严重异动提示：按真实日K算 10 日累计涨幅距 +100% 阈值还需几个涨停（非交易所认定，设置会记住）">' +
       '<input type="checkbox" id="showSevereMarks"' + (S.ladderMarks.severe ? ' checked' : '') + '> 严重异动标记</label>' +
       '</div></div>' +
@@ -1251,7 +1251,11 @@
         '），分层与板块标注按当日结构判定；' + ((S.ladderMarks.seed || S.ladderMarks.edge) ? '彩色边框与 ★ 角标由该日及之前的数据单独计算，不使用今日回测结果。' : '') +
         '带概率标记的个股卡片下方标出<b>次日实际结果</b>（晋级 / 持平 / 炸板 / 未再涨停），用于与当时的概率对照，是已发生的事实、事后验证不构成任何预测能力证明。' +
         '次日结果已用真实日K独立校验：涨停池漏票或连板数口径异常按日K补正（角标带 * 提示），池与日K冲突时如实标注；当前查看日与次日涨停池均已重拉取并集，避免漏票。' +
-        '<b>这是已发生的历史行情，不是今日机会。</b></div>' : '') +
+        '<b>这是已发生的历史行情，不是今日机会。</b></div>'
+        : (S.ladderKind === 'zt' ? '<div class="note-box" style="margin:0 0 8px"><b>今日天梯显示的是「次日晋级概率」，不是「已晋级」：</b>' +
+          '卡片左上角 ★ 角标、彩色边框及图例里的「晋级率 / 次日晋率」，都是按历史窗口回测的<b>预测值</b>——表示同类地位 / 形态的涨停股历史上次日继续涨停（连板数增加）的比例，用于盘后选股参考。' +
+          '今日还没有 D+1 行情，因此卡片下方<b>不会</b>出现「晋级 / 持平 / 炸板 / 未再涨停」这类实际结果标签；' +
+          '把上方日期切到过去某日回看历史时，才会显示该日的<b>次日实际结果</b>，用来核对当时的概率准不准。</div>' : '')) +
       (S.ladderKind === 'dt'
         ? dtSummary +
           '<div class="em-ladder">' + (S.ladderLoading ? '<div class="empty">载入历史天梯…</div>' : (dtTiersHtml || '<div class="empty">当日无跌停标的</div>')) + '</div>' +
@@ -2593,11 +2597,11 @@
   function dgEdgeTitle(edge, st) {
     const s = st || S.edgeStats;
     const c = edgeStatOf(edge.key, s), w = s && s.window;
-    return (st ? '截至该日统计' : '实时统计') + '：' + edge.label + ' 晋级率 ' + edge.rate +
+    return (st ? '截至该日统计' : '实时统计') + '：' + edge.label + ' 历史次日晋级率（预测值） ' + edge.rate +
       (c ? '（n=' + c.n + '，' + (c.promoted || 0) + ' 次晋级）' : '（统计载入中）') +
       (edge.dashed ? ' · 样本不足 ' + ((s && s.minSample) || 8) + '，虚线仅供参考' : '') +
       (w ? ' · 窗口 ' + String(w.from || '') + '~' + String(w.to || '') : '') +
-      '；仅为历史样本，不代表未来收益';
+      '；仅为历史样本回测的预测概率，不是已发生的晋级，也不代表未来收益';
   }
   function dgEdgeBadge(x) {
     const edge = dgEdgeOf(x);
@@ -2639,14 +2643,14 @@
   function edgeLegendInner(compact, stArg, noControls) {
     const st = stArg || S.edgeStats;
     const ctl = noControls ? '' : edgeDaysControl();
-    const head = '<div class="dg-card-head"><h4>历史优势组合 · 彩色边框标记</h4>' +
-      '<span class="small muted">' + (stArg ? '按该日及之前窗口单独重算（不使用今日回测结果）' : '概率由服务端按选定窗口实时统计') + '</span></div>';
+    const head = '<div class="dg-card-head"><h4>历史优势组合 · 次日晋级概率（预测值）</h4>' +
+      '<span class="small muted">' + (stArg ? '按该日及之前窗口单独重算（不使用今日回测结果）' : '按选定窗口实时统计，非已发生的晋级') + '</span></div>';
     if (!st || !st.available || !st.combos) {
       const pending = '<div class="small muted">' +
         (S.edgeDaysLoading ? '正在按 ' + S.edgeDays + ' 个交易日窗口统计…（首次需回溯历史涨停池，可能要十几秒）' : '正在统计各组合晋级率…（数据随主看板刷新下发）') +
         '</div>' + ctl;
       return compact
-        ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 彩色边框标记</div>' + pending
+        ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 次日晋级概率（预测值）</div>' + pending
         : '<div class="card pad dg-card dg-edge-legend">' + head + pending + '</div>';
     }
     const w = st.window || {}, minN = Number(st.minSample) || 8;
@@ -2658,7 +2662,7 @@
     const dtypeOrder = EDGE_DTYPES.filter(d => dtypes.indexOf(d) >= 0).concat(dtypes.filter(d => EDGE_DTYPES.indexOf(d) < 0));
     let html = '<div class="dg-edge-meta">' + ctl +
       '<span>' + (stArg ? '截至该日统计' : '实时统计') + ' · 窗口 ' + E(fmtDate(w.from)) + ' ~ ' + E(fmtDate(w.to)) +
-      ' · ' + (w.countedDays || 0) + ' 个有效交易日 · 共 ' + ((st.total || {}).n || 0) + ' 个候选样本 · 全样本晋级率 ' +
+      ' · ' + (w.countedDays || 0) + ' 个有效交易日 · 共 ' + ((st.total || {}).n || 0) + ' 个候选样本 · 全样本次日晋级率 ' +
       E((st.total && st.total.rate !== null && st.total.rate !== undefined) ? st.total.rate + '%' : '—') +
       (stArg ? ' · 按该日窗口重算' : ' · 每 10 分钟重算') + '</span></div>';
     html += '<div class="dg-edge-matrix-wrap"><table class="dg-edge-matrix"><thead><tr><th>地位 ＼ 状态</th>' +
@@ -2693,7 +2697,7 @@
       ' 次观测用虚线边框（仅供参考），更少样本淡化不标记。' +
       (stArg ? '角标与本表数值均取自截至该日的窗口统计，历史回放不引用今日回测结果。' : '角标与本表数值均取自本次实时统计。') + '</div>';
     return compact
-      ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 彩色边框标记</div>' + html
+      ? '<div class="dg-h5" style="margin-top:11px">历史优势组合 · 次日晋级概率（预测值）</div>' + html
       : '<div class="card pad dg-card dg-edge-legend">' + head + html + '</div>';
   }
   function dgEdgeLegendCard(compact, st) {
@@ -2707,19 +2711,19 @@
     const tiers = s.tiers.map(t =>
       '<div class="fs-legend-item fs-' + E(t.key) + '" style="--fs:' + E(t.color) + ';--fs-bg:' + E(t.bg) + '">' +
       '<span class="fs-swatch"></span><b>' + E(t.label) + '</b>' +
-      '<span class="small muted">晋级 <b>' + E(t.rate) + '%</b>（n=' + E(t.n) + '） · 成龙 <b>' + E(t.dragonRate) + '%</b></span></div>'
+      '<span class="small muted">次日晋率 <b>' + E(t.rate) + '%</b>（n=' + E(t.n) + '） · 成龙率 <b>' + E(t.dragonRate) + '%</b></span></div>'
     ).join('');
     const factors = (s.factors || []).slice(0, 4).map(f =>
       '<span class="fs-factor">' + E(f.label) + ' ' + E(f.rate) + '%（×' + E(f.lift === null || f.lift === undefined ? '—' : f.lift) + '）</span>').join('');
-    return '<div class="fs-legend"><div class="dg-h5" style="margin-top:11px">首板龙头种子 · ' +
-      (isHistory ? '截至该日回测标记' : '最近回测标记') + '</div>' +
+    return '<div class="fs-legend"><div class="dg-h5" style="margin-top:11px">首板龙头种子 · 次日晋级概率（' +
+      (isHistory ? '截至该日回测 · 预测值' : '最近回测 · 预测值') + '）</div>' +
       '<div class="fs-legend-grid">' + tiers + '</div>' +
       (factors ? '<div class="fs-factors">最强因子：' + factors + '</div>' : '') +
       '<div class="note-box">' + (isHistory ? '截至 ' + E(String(s.asOf || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') || s.asOf || '该日') +
         ' 的 ' : '最近 ') + E(s.days) + ' 个交易日 / ' + E(s.samples) +
-      ' 个首板样本，全样本晋级 ' + E(s.baseRate) + '%、成龙 ' + E(s.dragonBaseRate) + '%。' +
-      E(s.note || '') + '首板卡片彩色边框与右上角 ★ 晋级概率即此分档；' +
-      (isHistory ? '历史回放只使用该日及之前的数据统计，不含该日之后的晋级结果。' : '历史回放按各日自身窗口单独计算。') + '</div></div>';
+      ' 个首板样本，全样本次日晋级率 ' + E(s.baseRate) + '%、成龙率 ' + E(s.dragonBaseRate) + '%。' +
+      E(s.note || '') + '首板卡片彩色边框与左上角 ★「次日晋率」即此分档的<b>历史回测预测值</b>，不是已发生的晋级；' +
+      (isHistory ? '历史回放只使用该日及之前的数据统计，不含该日之后的晋级结果。' : '今日视图仅为预测，实际晋级结果需等 D+1 收盘后才知晓。') + '</div></div>';
   }
 
   const dgBar = (v, cls) => '<div class="dg-bar"><i class="' + (cls || 'blue') + '" style="width:'
@@ -2965,7 +2969,7 @@
     return (j.list || []).map(x => {
       const edge = dgEdgeOf(x);
       return '<div class="dg-item' + (x.code === S.dgSelected ? ' active' : '') + (edge ? ' dg-edge edge-' + E(edge.cls) : '') +
-        '" data-code="' + E(x.code) + '"' + (edge ? ' data-edge-corner="★ ' + E(edge.label) + ' ' + E(edge.rate) + '" style="' + dgEdgeStyle(edge) + '" title="' + E(dgEdgeTitle(edge)) + '"' : '') + '>' +
+        '" data-code="' + E(x.code) + '"' + (edge ? ' data-edge-corner="★ 次日晋率 ' + E(edge.rate) + '" style="' + dgEdgeStyle(edge) + '" title="' + E(dgEdgeTitle(edge)) + '"' : '') + '>' +
       '<div class="dg-item-top"><b>' + sn(x.code, x.name) + '</b><span class="code muted">' + E(x.code) + '</span>' +
       '<span class="tag ' + dgDtypeCls(x.dtype) + '">' + E(x.dtype) + '</span>' +
       '<span class="dg-score">' + E(x.score) + '</span></div>' +
@@ -3190,7 +3194,7 @@
       ? '<div class="dg-layout"><div class="dg-list" id="dhList">' + list.map(x => {
         const edge = dgEdgeOf(x);
         return '<div class="dg-item' + (x.code === S.dgHistSelected ? ' active' : '') + (edge ? ' dg-edge edge-' + E(edge.cls) : '') +
-          '" data-code="' + E(x.code) + '"' + (edge ? ' data-edge-corner="★ ' + E(edge.label) + ' ' + E(edge.rate) + '" style="' + dgEdgeStyle(edge) + '" title="' + E(dgEdgeTitle(edge)) + '"' : '') + '>' +
+          '" data-code="' + E(x.code) + '"' + (edge ? ' data-edge-corner="★ 次日晋率 ' + E(edge.rate) + '" style="' + dgEdgeStyle(edge) + '" title="' + E(dgEdgeTitle(edge)) + '"' : '') + '>' +
         '<div class="dg-item-top"><b>' + sn(x.code, x.name) + '</b><span class="code muted">' + E(x.code) + '</span>' +
         '<span class="tag ' + dgDtypeCls(x.dtype) + '">' + E(x.dtype) + '</span><span class="dg-score">' + E(x.score) + '</span></div>' +
         '<div class="dg-item-mid"><span>' + E(x.boardLabel || (x.boards + ' 板')) + '</span>' +
