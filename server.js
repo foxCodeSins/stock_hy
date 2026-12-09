@@ -16,6 +16,7 @@ if (typeof dns.setDefaultResultOrder === 'function') dns.setDefaultResultOrder('
 const ds = require('./lib/datasource');
 const an = require('./lib/analytics');
 const py = require('./lib/pinyin');
+const mailer = require('./lib/mailer');
 
 // 默认 8899：8787 常与其它本地服务冲突；可用环境变量 PORT 覆盖
 // 若目标端口被占用，启动时自动顺延到下一个可用端口（最多 15 次），并在控制台打印实际地址
@@ -2408,6 +2409,38 @@ const server = http.createServer(async (req, res) => {
       const j = await buildThemeHistory(q);
       return sendJson(res, j, j.error ? 400 : 200);
     }
+    /* ─────────── 邮箱配置 / 复盘计划邮件 ─────────── */
+    if (u.pathname === '/api/mail/config' && req.method === 'GET') {
+      return sendJson(res, { ok: true, config: mailer.publicConfig(mailer.loadConfig()) });
+    }
+    if (u.pathname === '/api/mail/config' && req.method === 'POST') {
+      const b = await readJsonBody(req);
+      return sendJson(res, { ok: true, config: mailer.saveConfig(b) });
+    }
+    if (u.pathname === '/api/mail/test' && req.method === 'POST') {
+      const cfg = mailer.loadConfig();
+      const bad = mailer.validateConfig(cfg);
+      if (bad) return sendJson(res, { error: bad }, 400);
+      try {
+        const r = await mailer.sendMail(cfg, {
+          subject: '【A股复盘系统】邮箱配置测试',
+          html: '<p>邮箱配置成功，这是一封测试邮件。</p><p style="color:#7b8794;font-size:12px">发送时间：' + new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + '</p>',
+          text: '邮箱配置成功，这是一封测试邮件。'
+        });
+        return sendJson(res, { ok: true, ...r });
+      } catch (e) { return sendJson(res, { error: '测试邮件发送失败：' + String(e && e.message || e) }, 502); }
+    }
+    if (u.pathname === '/api/mail/send-review' && req.method === 'POST') {
+      const cfg = mailer.loadConfig();
+      const bad = mailer.validateConfig(cfg);
+      if (bad) return sendJson(res, { error: bad }, 400);
+      try {
+        const d = await getDashboard({}, false);
+        const mail = mailer.buildReviewMail(d);
+        const r = await mailer.sendMail(cfg, mail);
+        return sendJson(res, { ok: true, ...r, basedOn: { poolDate: d.meta.poolDate, generatedAt: d.meta.generatedAt } });
+      } catch (e) { return sendJson(res, { error: '复盘计划邮件发送失败：' + String(e && e.message || e) }, 502); }
+    }
     // 全球指数独立实时通道：不受 A 股交易时段 / dashboard 缓存限制，供前端单独高频刷新
     if (u.pathname === '/api/global-markets') return sendJson(res, await ds.getGlobalMarkets(q.force === '1'));
     if (u.pathname === '/api/ai/status') return sendJson(res, aiStatus());
@@ -2713,6 +2746,10 @@ function startListen(port, retries) {
   server.once('listening', onListening);
   server.listen(port, '127.0.0.1');
 }
-startListen(PREFERRED_PORT, 15);
-// 启动时后台预热默认窗口统计，避免用户首次打开明日龙头时等长历史拉取
-setTimeout(() => { getEdgeStats(EDGE_DAYS_DEFAULT, false).catch(() => { }); }, 800);
+if (require.main === module) {
+  startListen(PREFERRED_PORT, 15);
+  // 启动时后台预热默认窗口统计，避免用户首次打开明日龙头时等长历史拉取
+  setTimeout(() => { getEdgeStats(EDGE_DAYS_DEFAULT, false).catch(() => { }); }, 800);
+}
+// 供独立脚本（如 send_review_mail.js）复用同一套复盘数据构建逻辑；被 require 时不启动监听与预热
+module.exports = { getDashboard, buildDashboard, mailer };

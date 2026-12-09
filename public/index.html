@@ -149,6 +149,7 @@
     <button class="tab tab-new" data-tab="predict">9:25首板预测 <span class="tab-badge" id="badgePredict">—</span></button>
     <button class="tab tab-accent" data-tab="enlighten">龙场悟道 <span class="tab-badge" id="badgeEn">—</span></button>
     <button class="tab-cfg" id="btnModuleCfg" title="配置顶部显示的模块">⚙ 模块设置</button>
+    <button class="tab-cfg" id="btnMailCfg" title="配置邮箱、测试邮件并发送复盘计划">✉ 邮箱设置</button>
   </nav>
 
   <main>
@@ -228,6 +229,42 @@
       <button id="mcInvert" class="btn">反选</button>
       <span id="mcHint" class="muted small mc-hint"></span>
       <button id="mcSave" class="btn btn-primary">保存并应用</button>
+    </div>
+  </div>
+</div>
+
+<!-- 邮箱配置：SMTP 参数保存在服务器本机 data/mail-config.json，密码不回显 -->
+<div id="mailCfgMask" class="mc-mask" style="display:none">
+  <div class="mc-dialog mail-dialog" role="dialog" aria-modal="true" aria-label="邮箱设置">
+    <div class="mc-head">
+      <h3>邮箱设置 · 复盘计划邮件</h3>
+      <span class="small muted">配置保存在服务器本机，不会提交到代码仓库</span>
+      <button id="mailClose" class="sm-close" aria-label="关闭">×</button>
+    </div>
+    <div class="mc-body">
+      <div class="mail-form">
+        <label class="mail-row"><span>SMTP 服务器</span><input id="mailHost" type="text" autocomplete="off" placeholder="smtp.qq.com / smtp.163.com"></label>
+        <label class="mail-row"><span>端口</span><input id="mailPort" type="number" autocomplete="off" placeholder="465"></label>
+        <label class="mail-row"><span>加密方式</span>
+          <select id="mailSecure" class="sel">
+            <option value="ssl">SSL / TLS（通常 465）</option>
+            <option value="starttls">STARTTLS（通常 587）</option>
+            <option value="none">明文（25，不推荐）</option>
+          </select>
+        </label>
+        <label class="mail-row"><span>SMTP 账号</span><input id="mailUser" type="text" autocomplete="off" placeholder="通常为邮箱地址"></label>
+        <label class="mail-row"><span>密码 / 授权码</span><input id="mailPassword" type="password" autocomplete="new-password" placeholder="留空表示保持原密码"></label>
+        <label class="mail-row"><span>发件人名称</span><input id="mailFromName" type="text" autocomplete="off" placeholder="A股实时复盘系统"></label>
+        <label class="mail-row"><span>发件邮箱</span><input id="mailFrom" type="text" autocomplete="off" placeholder="留空则使用 SMTP 账号"></label>
+        <label class="mail-row"><span>收件邮箱</span><input id="mailTo" type="text" autocomplete="off" placeholder="多个邮箱用逗号分隔"></label>
+      </div>
+      <div id="mailHint" class="note-box" style="margin-top:10px">提示：QQ / 163 邮箱一般需要在邮箱网页里开启 SMTP 并使用“授权码”，不是登录密码。密码仅保存在本机配置文件。</div>
+    </div>
+    <div class="mc-foot">
+      <button id="mailTest" class="btn">发送测试邮件</button>
+      <button id="mailSendReview" class="btn btn-accent">立即发送复盘计划</button>
+      <span id="mailStatus" class="muted small mc-hint"></span>
+      <button id="mailSave" class="btn btn-primary">保存配置</button>
     </div>
   </div>
 </div>

@@ -273,6 +273,12 @@
     $('mcAll').onclick = () => { [...$('mcList').querySelectorAll('input')].forEach(i => { i.checked = true; }); };
     $('mcInvert').onclick = () => { [...$('mcList').querySelectorAll('input')].forEach(i => { i.checked = !i.checked; }); };
     $('mcSave').onclick = saveModuleCfg;
+    $('btnMailCfg').onclick = openMailCfg;
+    $('mailClose').onclick = closeMailCfg;
+    $('mailCfgMask').onclick = e => { if (e.target === $('mailCfgMask')) closeMailCfg(); };
+    $('mailSave').onclick = saveMailCfg;
+    $('mailTest').onclick = () => sendMailAction('test');
+    $('mailSendReview').onclick = () => sendMailAction('review');
     ['sectorSelect', 'boardsMin', 'sortSel', 'excludeST'].forEach(id => {
       $(id).addEventListener('change', () => refresh(true));
     });
@@ -298,12 +304,13 @@
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        if ($('moduleCfgMask').style.display !== 'none') closeModuleCfg();
+        if ($('mailCfgMask') && $('mailCfgMask').style.display !== 'none') closeMailCfg();
+        else if ($('moduleCfgMask').style.display !== 'none') closeModuleCfg();
         else if (S.chart.open) closeStockChart();
         return;
       }
       // 复盘页主线题材历史回放：← / [ 切前一天（更早交易日），→ / ] 切后一天（更新交易日 / 实时）
-      if (S.tab !== 'review' || S.chart.open || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (S.tab !== 'review' || S.chart.open || ($('mailCfgMask') && $('mailCfgMask').style.display !== 'none') || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const t = e.target, tag = String((t && t.tagName) || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
       if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); themeDateStep(1); }
@@ -543,6 +550,71 @@
     moduleCfgSave(picked);
     applyModuleCfg();
     closeModuleCfg();
+  }
+
+  /* ── 邮箱设置弹窗：配置 / 测试 / 立即发送复盘计划 ── */
+  function mailStatus(text, kind) {
+    const el = $('mailStatus'); if (!el) return;
+    el.textContent = text || '';
+    el.className = 'muted small mc-hint' + (kind === 'ok' ? ' mail-ok' : kind === 'err' ? ' mail-err' : '');
+  }
+  function mailPayload() {
+    return {
+      host: $('mailHost').value.trim(), port: $('mailPort').value.trim(),
+      secure: $('mailSecure').value, user: $('mailUser').value.trim(),
+      password: $('mailPassword').value,
+      fromName: $('mailFromName').value.trim(), from: $('mailFrom').value.trim(),
+      to: $('mailTo').value.trim()
+    };
+  }
+  function openMailCfg() {
+    $('mailCfgMask').style.display = 'flex';
+    syncBodyScrollLock();
+    mailStatus('正在读取本机邮件配置…');
+    fetch('/api/mail/config').then(r => r.json()).then(j => {
+      const c = j.config || {};
+      $('mailHost').value = c.host || '';
+      $('mailPort').value = c.port || '';
+      $('mailSecure').value = c.secure || 'ssl';
+      $('mailUser').value = c.user || '';
+      $('mailPassword').value = '';
+      $('mailFromName').value = c.fromName || '';
+      $('mailFrom').value = c.from || '';
+      $('mailTo').value = c.to || '';
+      $('mailPassword').placeholder = c.passwordSet ? '已保存密码，留空表示保持不变' : '留空表示保持原密码';
+      mailStatus(c.updatedAt ? '上次保存：' + new Date(c.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '尚未保存邮件配置，请填写 SMTP 参数并保存');
+    }).catch(e => mailStatus('读取配置失败：' + e.message, 'err'));
+  }
+  function closeMailCfg() { $('mailCfgMask').style.display = 'none'; syncBodyScrollLock(); }
+  async function saveMailCfg() {
+    mailStatus('正在保存…');
+    try {
+      const j = await fetch('/api/mail/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mailPayload())
+      }).then(r => r.json());
+      if (j.error) return mailStatus('保存失败：' + j.error, 'err');
+      $('mailPassword').value = '';
+      mailStatus('配置已保存到本机' + (j.config && j.config.passwordSet ? '（密码已设置）' : ''), 'ok');
+    } catch (e) { mailStatus('保存失败：' + e.message, 'err'); }
+  }
+  async function sendMailAction(kind) {
+    const isTest = kind === 'test';
+    const btn = $(isTest ? 'mailTest' : 'mailSendReview');
+    const label = isTest ? '发送测试邮件' : '立即发送复盘计划';
+    mailStatus('正在保存配置并发送…');
+    btn.disabled = true; btn.textContent = '发送中…';
+    try {
+      // 先落盘当前表单，避免用户改了参数未点保存就发信
+      const saved = await fetch('/api/mail/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mailPayload())
+      }).then(r => r.json());
+      if (saved.error) return mailStatus('发送失败：' + saved.error, 'err');
+      const j = await fetch(isTest ? '/api/mail/test' : '/api/mail/send-review', { method: 'POST' }).then(r => r.json());
+      if (j.error) return mailStatus('发送失败：' + j.error, 'err');
+      $('mailPassword').value = '';
+      mailStatus('已发送至 ' + (j.to || []).join('、') + (j.basedOn ? '（数据时点：' + fmtDate(j.basedOn.poolDate) + '）' : ''), 'ok');
+    } catch (e) { mailStatus('发送失败：' + e.message, 'err'); }
+    finally { btn.disabled = false; btn.textContent = label; }
   }
 
   function switchTab(t) {
@@ -5298,8 +5370,8 @@
    * 之前各处直接写 body.style.overflow，停靠态也被锁死且切模块后不会自动恢复。
    */
   function syncBodyScrollLock() {
-    const modal = $('stockModal'), cfg = $('moduleCfgMask');
-    const locked = (modal && modal.style.display !== 'none') || (cfg && cfg.style.display !== 'none');
+    const modal = $('stockModal'), cfg = $('moduleCfgMask'), mail = $('mailCfgMask');
+    const locked = (modal && modal.style.display !== 'none') || (cfg && cfg.style.display !== 'none') || (mail && mail.style.display !== 'none');
     document.body.style.overflow = locked ? 'hidden' : '';
   }
   /** 把个股详情停靠到自选右栏（docked=true）或移回弹窗遮罩（false） */

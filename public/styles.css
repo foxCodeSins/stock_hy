@@ -126,6 +126,18 @@ input:focus,select:focus{border-color:var(--blue2);box-shadow:0 0 0 2px rgba(47,
 .mc-hint{margin-left:auto;text-align:right}
 @media(max-width:600px){.mc-list{grid-template-columns:1fr}.mc-mask{padding:8px}}
 
+/* 邮箱配置弹窗（复盘计划邮件） */
+.mail-dialog{width:min(680px,100%)}
+.mail-form{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.mail-row{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--muted)}
+.mail-row>span{font-weight:600;color:var(--ink2)}
+.mail-row input,.mail-row .sel{width:100%;font-size:12px;padding:7px 9px}
+.mail-row input[type=password]{letter-spacing:.5px}
+.mail-dialog .mc-hint{margin-left:0;flex:1 1 200px;text-align:left;line-height:1.5}
+.mc-hint.mail-ok{color:#0f9960}
+.mc-hint.mail-err{color:#d92b2b}
+@media(max-width:600px){.mail-form{grid-template-columns:1fr}.mail-dialog .mc-hint{flex-basis:100%}}
+
 /* section */
 .sec{margin-bottom:16px}
 .sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:9px;flex-wrap:wrap}
