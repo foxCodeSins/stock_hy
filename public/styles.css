@@ -706,6 +706,9 @@ ul.tight li{margin-bottom:2px}
 .dg-score{margin-left:auto;font-size:14px;font-weight:700;color:var(--blue);font-variant-numeric:tabular-nums}
 .dg-item-mid{display:flex;align-items:center;gap:7px;margin-top:5px;font-size:11px;color:var(--ink2);flex-wrap:wrap}
 .dg-item-mid .tag{padding:1px 6px;font-size:10px}
+/* 个股晋级率角标：与连板天梯个股角标同源，红色=有历史样本，灰色=无标记/无样本 */
+.dg-promo{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;color:#c0272b;background:#fdecec;border:1px solid #f4cccc;font-variant-numeric:tabular-nums;cursor:help;white-space:nowrap}
+.dg-promo.none{color:var(--muted);background:#f5f7fa;border-color:var(--line);font-weight:600}
 .dg-mini-meters{display:grid;grid-template-columns:auto 1fr;gap:2px 7px;align-items:center;margin-top:7px;font-size:10px;color:var(--muted)}
 .dg-item-bot{margin-top:6px;font-size:10.5px;color:var(--blue);font-weight:600}
 /* 历史优势组合：空间板 / 累计板龙 / 题材龙 + 一致加速 */
@@ -1160,3 +1163,11 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .hwp-warn b{font-size:12px}
 @media(max-width:1100px){.hwp-kpis{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:680px){.hwp-kpis{grid-template-columns:repeat(2,1fr)}}
+/* 卡异动成功个股列表（历史复盘 / 后验判定） */
+.ky-tbl{max-height:520px;overflow:auto}
+.ky-tbl table{min-width:1120px;font-size:11.5px}
+.ky-tbl th,.ky-tbl td{padding:5px 8px;white-space:nowrap;text-align:center}
+.ky-tbl td.left{text-align:left;white-space:normal;min-width:150px}
+.ky-tbl td.left .small{font-size:10px;line-height:1.45;max-width:190px}
+.ky-tbl .tag{font-size:10px;padding:1px 5px}
+.ky-tbl tbody tr:hover{background:var(--hover)}

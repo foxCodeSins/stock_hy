@@ -1556,6 +1556,99 @@ async function getHighWinPl(query) {
   return hwpPayload(value, query);
 }
 
+/** 卡异动成功个股列表：长周期涨停池筛高位股 + 逐股真实日K扫描，独立缓存与 force 重算。 */
+const kyCache = new Map();
+async function getKaYidong(query) {
+  const days = Math.max(30, Math.min(90, Number(query.days) || 60));
+  const scan = Math.max(100, Math.min(800, Number(query.scan) || 400));
+  const horizon = [5, 10, 15].indexOf(Number(query.horizon)) >= 0 ? Number(query.horizon) : 10;
+  const cacheKey = days + '|' + scan + '|' + horizon;
+  const hit = kyCache.get(cacheKey);
+  if (hit && query.force !== '1' && Date.now() - hit.at < 600000) return hit.value;
+  const t0 = Date.now();
+  const poolDays = Math.min(90, days + 12);   // 多取尾部交易日，仅用于连板 warm-up
+  const hist = await ds.getLongPoolHistory(poolDays).catch(() => null);
+  if (!hist || !(hist.dates || []).length) return { ok: false, error: '长周期涨停池暂不可用，无法扫描卡异动事件' };
+  const dates = (hist.dates || []).map(d => String(d.date)).filter(d => /^\d{8}$/.test(d)).sort((a, b) => b.localeCompare(a));
+  if (!dates.length) return { ok: false, error: '涨停池历史日期为空' };
+  const windowDates = dates.slice(0, days);
+  const windowSet = new Set(windowDates);
+  const toDate = dates[0], fromDate = windowDates[windowDates.length - 1] || dates[dates.length - 1];
+
+  // 候选元数据：名称、窗口内出现次数、最高连板、逐日连板数、炸板日期集
+  const stat = new Map();
+  for (const d of dates) {
+    const day = (hist.byDate || {})[d] || {};
+    const ensure = code => {
+      let s = stat.get(code);
+      if (!s) {
+        s = { code, name: '', freq: 0, maxBoards: 0, lastDate: '', boardsByDate: {}, zbDates: new Set(), isST: false };
+        stat.set(code, s);
+      }
+      return s;
+    };
+    (day.zt || []).forEach(r => {
+      const code = String((r && r.code) || '').padStart(6, '0');
+      if (!/^\d{6}$/.test(code)) return;
+      const s = ensure(code);
+      s.freq++;
+      const boards = Number(r.boards) || 1;
+      if (boards > s.maxBoards) s.maxBoards = boards;
+      s.boardsByDate[d] = boards;
+      if (windowSet.has(d) && d > s.lastDate) s.lastDate = d;
+      const nm = String(r.name || '').replace(/\s+/g, '');
+      if (nm && !s.name) s.name = nm;
+      if (r.isST || /ST/i.test(nm)) s.isST = true;
+    });
+    (day.zb || []).forEach(r => {
+      const code = String((r && r.code) || '').padStart(6, '0');
+      if (!/^\d{6}$/.test(code)) return;
+      ensure(code).zbDates.add(d);
+    });
+  }
+  // 只取高位股（曾达 2 板以上，或窗口内涨停 ≥3 次），按高度/频率/新旧排序
+  let codes = [...stat.entries()]
+    .filter(([, s]) => s.maxBoards >= 2 || s.freq >= 3)
+    .sort((a, b) => b[1].maxBoards - a[1].maxBoards || b[1].freq - a[1].freq || String(b[1].lastDate).localeCompare(String(a[1].lastDate)))
+    .slice(0, scan).map(x => x[0]);
+  // 最新交易日的涨停股一并纳入，避免新启动的高位票被频率排序挤掉
+  const set = new Set(codes);
+  ((((hist.byDate || {})[toDate] || {}).zt) || []).forEach(r => {
+    const code = String((r && r.code) || '').padStart(6, '0');
+    if (/^\d{6}$/.test(code)) set.add(code);
+  });
+  codes = [...set];
+  // 120 根日K覆盖 90 日窗口 + 10 日后验 + 11 日 warm-up，并复用 dashboard 的缓存档位
+  const kdata = await limitedMap(codes, 12, c => ds.getKlineData(c, 120).catch(() => null));
+  const stocks = codes.map((code, i) => {
+    const s = stat.get(code) || {};
+    return {
+      klData: kdata[i],
+      info: {
+        code, name: s.name || code, isST: !!s.isST,
+        boardsByDate: s.boardsByDate || {}, zbDates: s.zbDates || new Set()
+      }
+    };
+  });
+  const result = an.kaYidongReport(stocks, { days, horizon, fromDate, toDate });
+  const value = {
+    ok: true,
+    meta: {
+      days, scan, horizon, poolDays, poolSource: hist.source || null,
+      poolSources: hist.sources || null, poolDates: dates.length,
+      windowFrom: fromDate, windowTo: toDate,
+      candidates: codes.length, poolStocks: stat.size,
+      candidateNote: '候选 = 窗口内曾达 2 板以上或涨停 ≥3 次的高位股（另并入最新交易日全部涨停股），按连板高度 / 出现频率排序取前 ' + scan + ' 只；逐只拉 120 根真实日K扫描。',
+      klineOk: result.diagnostics.klineOk, klineTotal: result.diagnostics.klineTotal,
+      elapsedMs: Date.now() - t0, asOf: result.asOf, disclaimer: DISCLAIMER
+    },
+    result
+  };
+  kyCache.set(cacheKey, { at: Date.now(), value });
+  while (kyCache.size > 4) kyCache.delete(kyCache.keys().next().value);
+  return value;
+}
+
 /** 连板接力回测：长周期涨停池 + 涨停股日K/东财日线资金，独立缓存与 force 重算。 */
 const lbCache = new Map();
 async function getLianbanBacktest(query) {
@@ -1729,12 +1822,30 @@ async function buildDragon(query) {
     ? [...new Set(history.byDate[prevDate].zt.map(x => x.code))] : [];
   const quotes = prevCodes.length ? await ds.getQQQuotes(prevCodes).catch(() => ({})) : {};
 
+  // 个股「晋级率」：与连板天梯个股角标完全同源（反包分档 > 首板龙头种子 > 历史优势组合）。
+  // 未命中任何标记的票用「地位 × 一致分歧状态」组合的历史晋级率作为排序基准，并如实标注来源，
+  // 保证按晋级率排序时每只票都有可比较的数值，同时与天梯 / 题材卡片显示的数字一致。
+  const [edgeStatsForPromo, seedHistory] = await Promise.all([
+    (async () => getEdgeStatsSnapshot(query.edgeDays) || await getEdgeStats(query.edgeDays, false).catch(() => null))(),
+    ds.getPoolFullHistory(15).catch(() => history)
+  ]);
+  let seed = { marks: {}, cumMarks: {}, tiers: [] };
+  try { seed = an.firstBoardSeedBacktest(seedHistory, pools, { asOf: beijingNow().now }) || seed; }
+  catch (e) { /* 回测失败不阻塞龙头清单，晋级率降级为组合基准 */ }
+  const promoCtx = {
+    combos: (edgeStatsForPromo && edgeStatsForPromo.combos) || {},
+    edgeMarks: (edgeStatsForPromo && edgeStatsForPromo.marks) || [],
+    seedMarks: seed.marks || {},
+    cumMarks: seed.cumMarks || {},
+    seedTiers: seed.tiers || []
+  };
+
   const options = {
     board: f.board, capMin: f.capMin, capMax: f.capMax, keyword: f.keyword,
     excludeST: f.excludeST, sort: f.sort, sortDir: f.sortDir, limit: f.limit,
     showAll: f.showAll, role: f.role, days
   };
-  const g = an.dragonGame({ pools, history, quotes, indices, options, conceptMap });
+  const g = an.dragonGame({ pools, history, quotes, indices, options, conceptMap, promo: promoCtx });
 
   // 严重异动预测 + 交易风险标记：只用真实日K与个股公告，任何上游失败都如实标注「不可用」
   const riskRows = (g.list || []).slice(0, 60);
@@ -1793,8 +1904,9 @@ async function buildDragon(query) {
     dataSourceNote: g.metaNote + '；实时溢价快照时点 ' + (quoteTick || '—') + '；指数：腾讯证券；题材理解补充：新浪财经概念 / 行业板块成分映射（' + topBoards.length + ' 个板块）与涨停股名称字面聚类；严重异动预测 = 日K累计涨幅（' + risk.summary.klineOk + '/' + risk.summary.klineTotal + ' 只可用）+ 个股公告风险词（' + annItems.length + ' 条）。',
     disclaimer: DISCLAIMER
   };
-  const edgeStats = getEdgeStatsSnapshot(query.edgeDays);
-  return { meta, ...g, edgeStats };
+  const edgeStats = edgeStatsForPromo || getEdgeStatsSnapshot(query.edgeDays);
+  const promoNote = '晋级率与连板天梯个股角标完全同源：反包分档（N天M板）> 首板龙头种子 > 历史优势组合；未命中标记的票按「地位 × 一致分歧状态」组合的历史晋级率排序，标注为「组合基准」。仅为历史样本统计，不代表未来收益。';
+  return { meta, ...g, edgeStats, promoNote };
 }
 
 async function getDragon(query, force) {
@@ -2511,6 +2623,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/ddx-short-term') return sendJson(res, await getDdxShortTerm(q));
     if (u.pathname === '/api/high-win-pl') return sendJson(res, await getHighWinPl(q));
     if (u.pathname === '/api/lianban-backtest') return sendJson(res, await getLianbanBacktest(q));
+    if (u.pathname === '/api/ka-yidong') return sendJson(res, await getKaYidong(q));
     if (u.pathname === '/api/backtest') return sendJson(res, await getBacktest(q, q.force === '1'));
     if (u.pathname === '/api/dragon') return sendJson(res, await getDragon(q, q.force === '1'));
     if (u.pathname === '/api/dragon/edge-stats') {

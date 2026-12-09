@@ -141,7 +141,7 @@
 
   /* ── 模块显示配置：顶部导航只展示勾选的模块，持久化到 localStorage ── */
   const MODULE_CFG_KEY = 'stockhy_visible_modules_v1';
-  const NEW_MODULE_IDS = ['ddx']; // 后加模块：老用户已存配置里没有时默认补上，避免升级后看不到
+  const NEW_MODULE_IDS = ['ddx', 'kayidong']; // 后加模块：老用户已存配置里没有时默认补上，避免升级后看不到
   const MODULES = [
     { id: 'watchlist', label: '自选股' },
     { id: 'review', label: '复盘计划' },
@@ -154,6 +154,7 @@
     { id: 'support', label: '支撑位反转' },
     { id: 'ddx', label: 'DDX首红精选' },
     { id: 'dragon', label: '明日龙头' },
+    { id: 'kayidong', label: '卡异动成功' },
     { id: 'auction', label: '集合竞价首板' },
     { id: 'predict', label: '9:25首板预测' },
     { id: 'enlighten', label: '龙场悟道' }
@@ -200,6 +201,8 @@
     lbGroup: 'height', lbHold: 'c2', lbMetric: 'avgRet', lbPickView: 'best', lbDays: 60, lbScan: 1000,
     hwp: null, hwpLoading: false, hwpError: '', hwpOpen: true, hwpMethodOpen: false,
     hwpMetric: 'avgRet', hwpExitKey: '', hwpTierGroup: 'all', hwpEffectSrc: 'best', hwpMode: 'fix', hwpHold: 3,
+    ky: null, kyLoading: false, kyError: '', kyAt: 0, kyPending: false, kyMethodOpen: false,
+    kyOpts: { days: 60, horizon: 10, verdict: 'success', sort: 'date' },
     ddxOpts: { scan: 900, window: 60, ddxMin: 0.01, bodyMax: 5, turnMin: 5, board: '全部', smooth: false, sort: 'pop', popOnly: true },
     ddxFilters: '', ddxPending: false,
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
@@ -209,7 +212,7 @@
     dgMethodOpen: false, dgValidationOpen: false,
     dgHist: null, dgHistDate: null, dgHistOpen: false, dgHistLoading: false, dgHistError: null,
     dgHistSelected: null, dgHistMethodOpen: false,
-    dgOpts: { days: 12, showAll: 0, sort: 'score', sortDir: 'desc', role: '全部', limit: 60 },
+    dgOpts: { days: 12, showAll: 0, sort: 'promoRate', sortDir: 'desc', role: '全部', limit: 60 },
     dgOfflineTimer: null, edgeStats: null, edgeDays: edgeDaysLoad(), edgeDaysLoading: false,
     auction: null, auctionLoading: false, auctionError: null, auctionAt: 0,
     auctionOpts: { days: 10 }, auctionMethodOpen: false,
@@ -624,7 +627,7 @@
     syncBodyScrollLock();
     S.tab = t;
     [...$('tabs').children].forEach(c => c.classList.toggle('active', c.dataset.tab === t));
-    ['watchlist', 'review', 'picks', 'live', 'lowbuy', 'relay', 'ai', 'pullback', 'support', 'ddx', 'dragon', 'auction', 'predict', 'enlighten'].forEach(k => $('pane-' + k).classList.toggle('active', k === t));
+    ['watchlist', 'review', 'picks', 'live', 'lowbuy', 'relay', 'ai', 'pullback', 'support', 'ddx', 'dragon', 'kayidong', 'auction', 'predict', 'enlighten'].forEach(k => $('pane-' + k).classList.toggle('active', k === t));
     // 停靠在自选股右栏的分时详情，切走后无需继续轮询/重绘
     if (t !== 'watchlist' && S.chart && S.chart.docked && S.chart.open) stopMinuteTimer();
     renderPane(t);
@@ -645,6 +648,7 @@
       if (!S.dgHistOpen) setTimeout(startNewsMonitor, 0);
     } else stopNewsMonitor();
     if (t === 'enlighten' && !S.en && !S.enLoading) loadEnlightenment(false);
+    if (t === 'kayidong' && !S.ky && !S.kyLoading) loadKaYidong(false);
     if (t === 'auction' && !S.auction && !S.auctionLoading) loadAuction(false);
     if (t === 'predict' && !S.predict && !S.predictLoading) loadPredict(false);
     setTimeout(() => { Object.values(S.charts || {}).forEach(c => { try { c.resize(); } catch (e) { } }); }, 60);
@@ -682,6 +686,7 @@
     if (S.ddx) $('badgeDdx').textContent = ((S.ddx.result && S.ddx.result.list) || []).length || '—';
     if (S.en) $('badgeEn').textContent = (S.en.best ? String(S.en.best.name).slice(0, 6) : '已回测');
     if (S.auction) $('badgeAuction').textContent = (S.auction.list || []).length || '—';
+    if (S.ky) $('badgeKy').textContent = ((S.ky.result && S.ky.result.successList) || []).length || '—';
     if (S.predict) $('badgePredict').textContent = (S.predict.summary && S.predict.summary.focus) || '—';
   }
 
@@ -2751,6 +2756,7 @@
       E(m.quotesOk) + '/' + E(m.prevCodesCount) + ' 只，时点 ' + E(m.quoteTick || '—') + '）· 指数：腾讯证券</div>' +
       '<div class="small muted">' + E(m.dataSourceNote) + ' · 生成 ' + E(m.generatedAt) + ' · 服务端耗时 ' + E(m.elapsedMs) + ' ms</div>' +
       (m.empty ? '<div class="pb-warn">' + E(m.emptyReason) + '</div>' : '') +
+      (j.promoNote ? '<div class="small muted">排序口径：' + E(j.promoNote) + '</div>' : '') +
       (m.historyNote ? '<div class="small muted">口径：' + E(m.historyNote) + '</div>' : '') +
       '<div class="dg-actions">' +
       '<button class="btn btn-primary" id="dgReload">重新扫描</button> ' +
@@ -2765,7 +2771,7 @@
       [7, 10, 12, 15].map(n => '<option value="' + n + '"' + (Number(o.days) === n ? ' selected' : '') + '>近 ' + n + ' 日</option>').join('') +
       '</select></label> ' +
       '<label class="small muted">排序 <select class="sel" id="dgSort">' +
-      [['score', '观察优先级'], ['boards', '连续连板'], ['cumBoards', '累计板数'], ['divergence', '分歧度'], ['consensus', '一致度'], ['amount', '成交额']]
+      [['promoRate', '晋级率'], ['score', '观察优先级'], ['boards', '连续连板'], ['cumBoards', '累计板数'], ['divergence', '分歧度'], ['consensus', '一致度'], ['amount', '成交额']]
         .map(p => '<option value="' + p[0] + '"' + (o.sort === p[0] ? ' selected' : '') + '>' + E(p[1]) + '</option>').join('') +
       '</select></label> ' +
       '<button class="btn" id="dgMethod">' + (S.dgMethodOpen ? '收起' : '查看') + '打法口径</button>' +
@@ -2944,6 +2950,17 @@
     return head + status + tbl + srcNote + action + flags + '<div class="note-box">' + E(v.caveat || '') + '</div></div>';
   }
 
+  /** 列表项晋级率角标：与连板天梯个股角标同源；无标记 / 无样本时如实显示「晋 —」 */
+  function dgPromoBadge(x) {
+    const p = x && x.promo;
+    if (!p || !Number.isFinite(Number(p.rate))) {
+      return '<span class="dg-promo none" title="未命中天梯同源标记，且对应「地位 × 状态」组合无历史样本，晋级率不可用">晋 —</span>';
+    }
+    const tip = '晋级率 ' + Number(p.rate).toFixed(1) + '%｜来源：' + p.source + '（' + p.tier + '）｜样本 n=' + p.n +
+      '｜与连板天梯个股角标完全同源；仅为历史统计，不代表未来收益';
+    return '<span class="dg-promo" title="' + E(tip) + '">晋 ' + E(Number(p.rate).toFixed(1)) + '%</span>';
+  }
+
   function dgListItems(j) {
     return (j.list || []).map(x => {
       const edge = dgEdgeOf(x);
@@ -2953,7 +2970,7 @@
       '<span class="tag ' + dgDtypeCls(x.dtype) + '">' + E(x.dtype) + '</span>' +
       '<span class="dg-score">' + E(x.score) + '</span></div>' +
       '<div class="dg-item-mid"><span title="连续连板 / 近 N 日累计涨停">' + E(x.boardLabel || (x.boards + ' 板')) + '</span><span class="tag ' + (x.roleRank === 1 ? 'red' : 'blue') + '">' + E(x.role) + '</span>' +
-      '<span class="muted">' + E(x.industry) + '</span></div>' +
+      '<span class="muted">' + E(x.industry) + '</span>' + dgPromoBadge(x) + '</div>' +
       '<div class="dg-mini-meters"><span>一致 ' + E(x.consensus) + '</span>' + dgBar(x.consensus, 'blue') +
       '<span>分歧 ' + E(x.divergence) + '</span>' + dgBar(x.divergence, 'red') + '</div>' +
       '<div class="dg-item-bot">' + E(x.script.title) + '</div>' + dgRiskBadges(x) + '</div>';
@@ -2970,7 +2987,10 @@
       dgKv('首次封板', E(x.firstSeal)) + dgKv('最后封板', E(x.lastSeal)) +
       dgKv('炸板次数', E(x.brokenCount) + ' 次') + dgKv('封单/流通市值', N(x.sealFundRatio) + '%') +
       dgKv('换手率', N(x.turnover) + '%') + dgKv('成交额', AMT(x.amount)) +
-      dgKv('流通市值', CAP(x.floatCap)) + dgKv('近期涨停', (x.statDays === null || x.statDays === undefined ? '—' : E(x.statDays) + ' 天 ' + E(x.statCount) + ' 板')) +
+      dgKv('流通市值', CAP(x.floatCap)) + dgKv('晋级率', x.promo && Number.isFinite(Number(x.promo.rate))
+        ? E(Number(x.promo.rate).toFixed(1)) + '%（' + E(x.promo.source) + ' · ' + E(x.promo.tier) + '，n=' + E(x.promo.n) + '）'
+        : '—') +
+      dgKv('近期涨停', (x.statDays === null || x.statDays === undefined ? '—' : E(x.statDays) + ' 天 ' + E(x.statCount) + ' 板')) +
       dgKv('累计涨停密度', x.cumDensity === null || x.cumDensity === undefined ? '—' : N(x.cumDensity) + ' 板/日') +
       dgKv('封单额', AMT(x.sealFund)) + dgKv('所属题材阶段', x.theme ? E(x.theme.stage) + ' / 强度 ' + E(x.theme.strength) : '—') +
       dgKv('名称 / 玄学题材', (x.nameThemes || []).length ? E(x.nameThemes.join('、')) : '—') +
@@ -3016,7 +3036,7 @@
       '<div class="tbl-wrap"><table><thead><tr><th>因子</th><th>得分</th><th>上限</th><th>依据</th></tr></thead><tbody>' +
       (x.scoreParts || []).map(p => '<tr><td>' + E(p.name) + '</td><td><b>' + E(p.got) + '</b></td><td>' +
         (p.max === 0 ? '扣减项' : E(p.max)) + '</td><td class="small muted">' + E(p.detail) + '</td></tr>').join('') +
-      '</tbody></table></div><div class="note-box">排序是「明日观察优先级」，不是收益预测，更不是买入建议；一致加速的一字板在此项会被扣分。</div></div>';
+      '</tbody></table></div><div class="note-box">观察清单默认按<b>晋级率</b>降序：与连板天梯个股角标完全同源（反包分档 ＞ 首板龙头种子 ＞ 历史优势组合），未命中标记的票按「地位 × 一致分歧状态」组合的历史晋级率排序并标注为「组合基准」。晋级率与观察优先级评分都只是历史样本统计与观察顺序，不是收益预测，更不是买入建议；一致加速的一字板在评分里会被扣分。</div></div>';
   }
 
   function renderDragonDetail() {
@@ -4808,6 +4828,145 @@
       S.ddxLoading = false;
       if (S.ddxPending) { S.ddxPending = false; if (!failed) setTimeout(() => loadDdxFirstRed(true), 0); }
     }
+  }
+
+  /* ═══════════ 卡异动成功个股列表（历史复盘 / 真实日K后验判定） ═══════════ */
+  const kySel = (id, opts, cur) => '<select class="sel sel-sm" id="' + id + '">' +
+    opts.map(o => '<option value="' + E(o[0]) + '"' + (String(o[0]) === String(cur) ? ' selected' : '') + '>' + E(o[1]) + '</option>').join('') + '</select>';
+  const kyNum = (v, suffix) => (v === null || v === undefined || !Number.isFinite(Number(v)))
+    ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(1) + (suffix || '');
+  function kyVerdictTag(v) {
+    const m = { success: ['卡异动成功', 'red'], failed: ['失败 · 仍踩线', 'green'], partial: ['未延续', 'warn'], pending: ['待验证', ''] };
+    const x = m[v] || ['—', ''];
+    return '<span class="tag ' + x[1] + '">' + E(x[0]) + '</span>';
+  }
+  async function loadKaYidong(force) {
+    if (S.kyLoading) { S.kyPending = true; return; }
+    S.kyLoading = true; S.kyError = '';
+    if (!S.ky) {
+      $('pane-kayidong').innerHTML = '<div class="card empty">正在回溯长周期涨停池并逐只核对真实日K，扫描「临近 +100% 红线却主动压盘」的卡异动事件…<br>' +
+        '<span class="small muted">首次需拉取数百只高位股日K，约 30~90 秒，请耐心等待。</span></div>';
+    } else renderKaYidong();
+    const o = S.kyOpts;
+    const q = new URLSearchParams({ days: String(o.days), horizon: String(o.horizon), scan: '400' });
+    if (force) q.set('force', '1');
+    let failed = false;
+    try {
+      const resp = await fetch('/api/ka-yidong?' + q.toString(), { cache: 'no-store' });
+      const j = await resp.json();
+      if (!resp.ok || !j.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      S.ky = j; S.kyAt = Date.now(); S.kyError = '';
+      $('badgeKy').textContent = ((j.result && j.result.successList) || []).length || '—';
+    } catch (e) {
+      failed = true; S.kyError = e.message;
+      $('badgeKy').textContent = '—';
+      $('pane-kayidong').innerHTML = '<div class="card empty"><b>扫描失败：' + E(e.message) + '</b><br><span class="small muted">' +
+        (isConnError(e) ? E(SERVICE_HINT) : '服务端或上游数据源返回异常；系统不会用推测数据填充。') + '</span></div>' +
+        '<div class="card pad" style="margin-top:12px"><button class="btn btn-primary" id="kyRetry">重新扫描</button></div>';
+      const rb = $('kyRetry'); if (rb) rb.onclick = () => loadKaYidong(true);
+    } finally {
+      S.kyLoading = false;
+      if (!failed) renderKaYidong();
+      if (S.kyPending) { S.kyPending = false; if (!failed) setTimeout(() => loadKaYidong(true), 0); }
+    }
+  }
+  function kyMethodCard() {
+    const m = (S.ky && S.ky.result && S.ky.result.methodology) || {};
+    return '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>' + E(m.title || '卡异动识别 · 成功判定口径') + '</h4>' +
+      '<button class="btn btn-ghost btn-sm" id="kyMethodToggle">' + (S.kyMethodOpen ? '收起口径' : '展开口径') + '</button></div>' +
+      (S.kyMethodOpen
+        ? '<div class="ddx-sub">' + (m.rules || []).map(r => '<div class="pb-step"><b>' + E(r.name) + '</b><span>' + E(r.text) + '</span></div>').join('') +
+          '<div class="note-box">' + E(m.caveat || '') + '</div></div>'
+        : '<div class="small muted">规则化阈值推算，不是交易所认定；「成功」判定使用了事件之后的行情，仅用于复盘，不能当作当日选股信号。</div>') +
+      '</div>';
+  }
+  function renderKaYidong() {
+    const j = S.ky;
+    if (!j || !j.result) return;
+    const m = j.meta || {}, r = j.result, o = S.kyOpts;
+    const rt = r.rated || {}, ss = r.successStats || {}, c = r.counts || {}, d = r.diagnostics || {};
+    const head = '<div class="card pad"><div class="pb-controls">' +
+      '<label>窗口 ' + kySel('kyDays', [[30, '近 30 日'], [60, '近 60 日'], [90, '近 90 日']], o.days) + '</label>' +
+      '<label>后验 ' + kySel('kyHorizon', [[5, '5 日'], [10, '10 日'], [15, '15 日']], o.horizon) + '</label>' +
+      '<label>判定 ' + kySel('kyVerdict', [['success', '仅卡异动成功'], ['all', '全部事件'], ['failed', '失败 · 仍踩线'], ['partial', '未延续'], ['pending', '待验证']], o.verdict) + '</label>' +
+      '<label>排序 ' + kySel('kySort', [['date', '按日期'], ['ret5', '卡后5日收益'], ['boards', '卡前高度'], ['gap', '距红线空间']], o.sort) + '</label>' +
+      '<button class="btn btn-primary" id="kyRefresh">重新扫描</button>' +
+      '<span class="small muted">改窗口 / 后验天数会重新回测，结果缓存 10 分钟</span></div>' +
+      '<div class="small muted" style="margin-top:6px">扫描窗口 ' + E(fmtDate(m.windowFrom)) + ' ~ ' + E(fmtDate(m.windowTo)) +
+      ' · 候选 ' + E(m.candidates) + ' 只（日K可用 ' + E(m.klineOk) + '/' + E(m.klineTotal) + '）' +
+      ' · 涨停池 ' + E(m.poolSource || '—') + ' · 本次耗时 ' + E(m.elapsedMs) + ' ms' +
+      (S.kyLoading ? ' · <b>正在重新扫描…</b>' : '') + '</div>' +
+      (S.kyError ? '<div class="small down" style="margin-top:4px">上次重算失败：' + E(S.kyError) + '（下方为上次结果）</div>' : '') +
+      '</div>';
+    const kpi = (l, v, cls) => '<div class="pb-kpi"><span>' + l + '</span><b class="' + (cls || '') + '">' + v + '</b></div>';
+    const kpis = '<div class="card pad" style="margin-top:12px"><div class="sr-kpis">' +
+      kpi('卡异动事件', E((r.events || []).length)) +
+      kpi('成功 / 失败 / 未延续', E(c.success || 0) + ' / ' + E(c.failed || 0) + ' / ' + E(c.partial || 0)) +
+      kpi('成功率（已验证）', E(rt.successRate === null ? '—' : rt.successRate + '%'), Number(rt.successRate) >= 50 ? 'up' : '') +
+      kpi('后续再涨停比例', E(rt.relimitRate === null ? '—' : rt.relimitRate + '%')) +
+      kpi('成功案例 5日均收益', kyNum(ss.avgRet5, '%'), Number(ss.avgRet5) > 0 ? 'up' : 'down') +
+      kpi('成功案例 5日中位', kyNum(ss.medianRet5, '%'), Number(ss.medianRet5) > 0 ? 'up' : 'down') +
+      kpi('成功案例 5日上涨占比', E(r.successWin5 === null ? '—' : r.successWin5 + '%')) +
+      kpi('成功案例 10日均收益', kyNum(ss.avgRet10, '%'), Number(ss.avgRet10) > 0 ? 'up' : 'down') +
+      kpi('期间最大浮盈均值', kyNum(ss.avgMaxGain, '%'), Number(ss.avgMaxGain) > 0 ? 'up' : '') +
+      kpi('平均再涨停间隔', E(rt.avgRelimitDays === null ? '—' : rt.avgRelimitDays + ' 日')) +
+      kpi('平均距红线空间', kyNum(rt.avgGapToRed, ' pp')) +
+      kpi('全部已验证 5日均', kyNum(rt.avgRet5, '%'), Number(rt.avgRet5) > 0 ? 'up' : 'down') +
+      '</div><div class="small muted" style="margin-top:6px">成功率分母为已验证事件（成功 + 失败 + 未延续），不含「待验证」；收益均为卡异动日收盘起算，未扣交易费用。<b>「卡成功」不等于赚钱</b>：成功案例仍可能随后回撤。</div></div>';
+    const concl = '<div class="card pad" style="margin-top:12px"><div class="ddx-concl">' + (r.conclusion || '') + '</div>' +
+      '<div class="small muted" style="margin-top:6px">' + E(m.disclaimer || '') + '</div></div>';
+    let rows = (r.events || []).slice();
+    if (o.verdict !== 'all') rows = rows.filter(x => x.verdict === o.verdict);
+    const sorters = {
+      date: (a, b) => b.date.localeCompare(a.date),
+      ret5: (a, b) => (b.ret5 === null ? -999 : b.ret5) - (a.ret5 === null ? -999 : a.ret5),
+      boards: (a, b) => (b.boardsShown || 0) - (a.boardsShown || 0) || b.date.localeCompare(a.date),
+      gap: (a, b) => (a.gapToRed === null ? 999 : a.gapToRed) - (b.gapToRed === null ? 999 : b.gapToRed)
+    };
+    rows.sort(sorters[o.sort] || sorters.date);
+    const tr = x => '<tr>' +
+      '<td>' + E(fmtDate(x.date)) + '</td>' +
+      '<td class="left">' + sn(x.code, x.name) + '<div class="small muted">' + E(x.code) + ' · ' + E(x.board) + '</div></td>' +
+      '<td>' + (x.boardsShown ? E(x.boardsShown) + ' 板' : '—') + '<div class="small muted">近10日 ' + E(x.limitUps10) + ' 次涨停 · ' + (x.boardsSource === 'pool' ? '池连板数' : '日K推算') + '</div></td>' +
+      '<td class="up">+' + E(x.cum10Prev) + '%</td>' +
+      '<td>' + E(x.projected) + '%</td>' +
+      '<td>' + PC(x.pct, 1) + '</td>' +
+      '<td class="left small">' + E(x.pressType) + '<div class="small muted" title="' + E(x.pressEvidence) + '">' + E(x.pressEvidence) + '</div></td>' +
+      '<td>' + (x.relimitDays !== null
+        ? '第 <b>' + E(x.relimitDays) + '</b> 日<div class="small muted">当日累计 ' + E(x.relimitCum10) + '%</div>'
+        : '<span class="muted">未再涨停</span>') + '</td>' +
+      '<td>' + PC(x.ret5, 1) + '</td>' +
+      '<td>' + PC(x.ret10, 1) + '</td>' +
+      '<td>' + kyVerdictTag(x.verdict) +
+        (x.triggerDay !== null ? '<div class="small down">第 ' + E(x.triggerDay) + ' 日踩线</div>' : '') +
+        (x.verdict === 'pending' ? '<div class="small muted">仅 ' + E(x.windowDays) + ' 日后验</div>' : '') + '</td>' +
+      '</tr>';
+    const listCard = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>卡异动个股列表（' + E(rows.length) + ' 条）</h4>' +
+      '<span class="small muted">默认仅显示「卡异动成功」；切「全部事件」可看失败 / 未延续 / 待验证对照</span></div>' +
+      (rows.length
+        ? '<div class="tbl-wrap ky-tbl"><table><thead><tr>' +
+          '<th>日期</th><th class="left">个股</th><th>卡前高度</th><th>卡前10日累计</th><th>再涨停将达</th><th>当日涨幅</th>' +
+          '<th class="left">压盘证据</th><th>后续再涨停</th><th>卡后5日</th><th>卡后10日</th><th>判定</th>' +
+          '</tr></thead><tbody>' + rows.map(tr).join('') + '</tbody></table></div>'
+        : '<div class="empty">当前筛选下没有卡异动事件。<b>这是有效结论</b>：该形态并不常见，系统不会用推测数据凑出名单；可切「全部事件」查看其它判定，或放宽扫描窗口。</div>') +
+      '</div>';
+    const statRow = (x, label) => '<tr><td class="left">' + E(label) + '</td><td>' + E(x.n) + '</td><td>' + E(x.success) + '</td>' +
+      '<td class="' + (Number(x.successRate) >= 50 ? 'up' : '') + '">' + E(x.successRate === null ? '—' : x.successRate + '%') + '</td>' +
+      '<td>' + kyNum(x.avgRet5, '%') + '</td><td>' + kyNum(x.avgMaxGain, '%') + '</td></tr>';
+    const groups = '<div class="card pad" style="margin-top:12px"><div class="sm-block-head"><h4>分档对照（仅已验证事件，成功率 = 成功 / 该档事件数）</h4></div>' +
+      '<div class="tbl-wrap ddx-tbl"><table><thead><tr><th class="left">档位</th><th>事件</th><th>成功</th><th>成功率</th><th>卡后5日均收益</th><th>最大浮盈均值</th></tr></thead><tbody>' +
+      (r.byPress || []).map(x => statRow(x, x.label)).join('') +
+      (r.byBoards || []).map(x => statRow(x, x.label)).join('') +
+      '</tbody></table></div><div class="small muted" style="margin-top:6px">' + E(d.zbCoverageNote || '') +
+      ' · 日K来源 ' + E((d.sources || []).join(' / ') || '不可用') + ' · 本表含后验行情，仅作复盘对照。</div></div>';
+    $('pane-kayidong').innerHTML = head + kpis + concl + listCard + groups + kyMethodCard();
+    const dEl = $('kyDays'), hEl = $('kyHorizon'), vEl = $('kyVerdict'), sEl = $('kySort');
+    if (dEl) dEl.onchange = e => { S.kyOpts.days = Number(e.target.value); loadKaYidong(true); };
+    if (hEl) hEl.onchange = e => { S.kyOpts.horizon = Number(e.target.value); loadKaYidong(true); };
+    if (vEl) vEl.onchange = e => { S.kyOpts.verdict = e.target.value; renderKaYidong(); };
+    if (sEl) sEl.onchange = e => { S.kyOpts.sort = e.target.value; renderKaYidong(); };
+    const rf = $('kyRefresh'); if (rf) rf.onclick = () => loadKaYidong(true);
+    const mt = $('kyMethodToggle'); if (mt) mt.onclick = () => { S.kyMethodOpen = !S.kyMethodOpen; renderKaYidong(); };
   }
 
   /* ═══════════ 集合竞价 · 多因子首板封板概率（选股视图） ═══════════ */
