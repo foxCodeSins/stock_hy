@@ -256,7 +256,7 @@ async function buildDashboard(query) {
   const conceptMap = await buildEmConceptMap(candConcepts);
   // 题材卡片里的板块涨跌幅引用同口径的东财概念板块，不再拿新浪同名板块凑数。
   const conceptBoardsForCard = { industry: boards.industry || [], concept: candConcepts };
-  // 天梯独立概念映射：涨停原因标签优先，新浪概念成分补充；不改动概念主线卡片的分组口径
+  // 天梯独立概念映射：涨停原因标签优先，东财概念成分补充；不改动概念主线卡片的分组口径
   const ladderConceptMap = {};
   Object.keys(conceptMap).forEach(c => { ladderConceptMap[c] = conceptMap[c].slice(); });
   Object.entries(thsReasons.byCode || {}).forEach(([c, v]) => {
@@ -2588,7 +2588,7 @@ const server = http.createServer(async (req, res) => {
         ? { dates: (hist.dates || []).slice(idx), byDate, source: hist.source, note: hist.note }
         : Object.assign({}, hist, { byDate });
       const dayPools = { zt, zb, dt, date: wanted };
-      // 概念口径：历史日优先取当日同花顺涨停原因标签，新浪概念成分补充；两者都失败时保留空映射
+      // 概念口径：历史日优先取当日同花顺涨停原因标签，东财概念成分补充；两者都失败时保留空映射
       const conceptMapInfo = await buildLadderConceptMap().catch(() => ({ map: {}, boardCount: 0, names: [] }));
       const conceptMap = {};
       Object.entries(conceptMapInfo.map || {}).forEach(([c, names]) => { conceptMap[c] = names.slice(); });

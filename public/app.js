@@ -73,7 +73,7 @@
   function ladderMarksSave() {
     try { localStorage.setItem(LADDER_MARKS_KEY, JSON.stringify(S.ladderMarks)); } catch (e) { /* 隐私模式下忽略 */ }
   }
-  /* ── 连板天梯地位口径：概念（新浪概念成分，与概念主线同源，默认）/ 行业（东财行业归属，可手动切回） ── */
+  /* ── 连板天梯地位口径：概念（东方财富概念成分，与概念主线同源，默认）/ 行业（东财行业归属，可手动切回） ── */
   const LADDER_SCOPE_KEY = 'stockhy_ladder_role_scope_v2';
   function ladderScopeLoad() {
     try { return localStorage.getItem(LADDER_SCOPE_KEY) === 'industry' ? 'industry' : 'concept'; }
@@ -838,7 +838,7 @@
         sectorRole.set(x.code, { role, reason, count: list.length, maxB });
       });
     });
-    // 概念口径：按新浪概念成分分组；一股可属多概念，按与概念主线龙一/龙二/龙三相同的排序键机械排名
+    // 概念口径：按东方财富概念成分分组；一股可属多概念，按与概念主线龙一/龙二/龙三相同的排序键机械排名
     const scopeIsConcept = S.ladderRoleScope === 'concept';
     const conceptMap = (ladderIsHistory && S.ladderData && S.ladderData.conceptMap)
       ? S.ladderData.conceptMap : (d.conceptMap || {});
@@ -942,7 +942,7 @@
           (nr.klinePct === null || nr.klinePct === undefined ? '' : ' · 真实日K ' + nr.klinePct + '%') +
           (nr.note ? ' · ' + nr.note : '')) + '">' + E(nr.label) + (nr.note ? '<i class="em-next-fix">*</i>' : '') + '</span>'
         : '';
-      const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 新浪概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
+      const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 东方财富概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
         (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
         (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
           '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' +
@@ -1097,9 +1097,9 @@
           '</div>'
         ).join('') || '<div class="empty">' + (themeIsHistory ? '该交易日无涨停题材分组数据' : '当前无涨停题材分组数据') + '</div>');
 
-    /* 概念主线：实时按新浪概念成分；历史按当日涨停原因 + 当前概念成分，与上方行业分组并列对比 */
+    /* 概念主线：实时按东方财富概念成分；历史按当日涨停原因 + 当前概念成分，与上方行业分组并列对比 */
     const cts = themeIsHistory ? (th.data.conceptThemes || []) : (d.conceptThemes || []);
-    const conceptBasis = themeIsHistory ? '按当日涨停原因标签 + 当前概念成分归组' : '按新浪概念板块成分归组';
+    const conceptBasis = themeIsHistory ? '按当日涨停原因标签 + 当前概念成分归组' : '按东方财富概念板块成分归组';
     const conceptThemesHtml = themePending
       ? themeStatusHtml
       : (cts.length
@@ -1116,13 +1116,13 @@
         : '<div class="empty">' + (themeIsHistory ? '该交易日概念主线证据不足（无 ≥2 只成分股同时涨停）' : '当日涨幅居前的概念板块中，未出现 ≥2 只成分股同时涨停（概念主线证据不足）') + '</div>');
     const conceptHeadNote = themeIsHistory
       ? E(th.data.conceptNote || '历史概念口径')
-      : '按新浪概念板块成分归组，跨行业，与上方行业口径并列对比';
+      : '按东方财富概念板块成分归组，跨行业，与上方行业口径并列对比';
     const conceptSectionHtml =
       '<div class="concept-theme-head"><h4>概念主线 <span class="small muted" style="font-weight:400">· ' + conceptHeadNote + '</span></h4></div>' +
       '<div class="review-theme-list review-theme-concept">' + conceptThemesHtml + '</div>';
     const themeSourceText = themeIsHistory
       ? '历史回放 ' + themeDateLabel(th.date) + '｜' + (th.data.source || '东方财富历史涨停池') + '；概念标签＝当日涨停原因 + 当前概念成分；晋级率截至该日'
-      : '行业口径＝东财涨停池行业归属；概念口径＝新浪概念板块成分，交易日 ' + (m.poolDate || '—');
+      : '行业口径＝东财涨停池行业归属；概念口径＝东方财富概念板块成分，交易日 ' + (m.poolDate || '—');
     const themeHistoryNote = themeIsHistory
       ? '<div class="note-box theme-history-note"><b>历史回放：</b>' + E(themeDateLabel(th.date)) + '。' + E(th.data.note || '') +
         '<br>按 <b>← / →</b>（或 <b>[ / ]</b>）切换相邻交易日；最新历史日的「后一天」回到实时。<b>仅本节的行业 / 概念主线卡片为历史回放，页面其他复盘区块仍为实时数据。</b></div>'
@@ -1217,7 +1217,7 @@
       themeHistoryNote +
       '<div class="review-theme-list">' + themes + '</div>' +
       conceptSectionHtml +
-      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按新浪概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按新浪成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。<br>龙一/龙二/龙三后的<b>封 / 炸 / 晋</b>＝该股当日封流比、炸板次数、<b>晋级率与连板天梯个股角标完全同源</b>（按反包累计板分档 / 首板种子分档 / 历史优势组合的优先级取该股已在天梯展示的那一档，样本量见悬停；未标记该股则显示 —），与题材汇总口径不同，均不预测次日表现。</div>' +
+      '<div class="note-box"><b>行业口径</b>按东财涨停池行业归属分组；<b>概念口径</b>按东方财富概念板块成分股重新归组（一只票可属多个概念，跨行业），两者用<b>完全相同</b>的量价规则判定生命周期，可直接对比。<br><b>龙一 / 龙二 / 龙三</b>＝题材内按连板高度→封单比→首封时间→累计涨停数机械排名（与连板天梯「板块龙头」同口径，悬停看封单比/首封时间），仅表当日地位、不代表次日表现。<br>题材阶段完全由量价结构（涨停扩散数 / 连板高度 / 梯队完整度 / 炸板负反馈率 / 板块涨跌幅）机械推导，本页评分不纳入新闻与公告数据（消息面见「明日龙头」模块独立监控）；阶段判断为前瞻性推演，需次日盘面验证。<br><b>封流比</b>＝题材内涨停股封单/流通市值均值（悬停看强封家数与最高值）；<b>炸板</b>＝题材内涨停股当日炸板次数合计（悬停看零炸板家数与炸板池家数/率）；<b>晋级率</b>＝历史同题材涨停股次日仍涨停且连板数增加的比例（带样本量 n，小样本平滑，行业按东财行业归属、概念按东财概念成分映射分组回测），仅作题材强度辅助观察，非买入信号、不预测次日涨跌。<br>龙一/龙二/龙三后的<b>封 / 炸 / 晋</b>＝该股当日封流比、炸板次数、<b>晋级率与连板天梯个股角标完全同源</b>（按反包累计板分档 / 首板种子分档 / 历史优势组合的优先级取该股已在天梯展示的那一档，样本量见悬停；未标记该股则显示 —），与题材汇总口径不同，均不预测次日表现。</div>' +
       '</div>' +
       '<div class="card pad"><div class="em-ladder-head">' +
       '<h4 style="font-size:12.5px;margin-bottom:6px">天梯 <span class="small muted" style="font-weight:400">' +
@@ -1225,7 +1225,7 @@
       '<div class="ld-ctrl">' +
       '<div class="ld-tabs"><button type="button" class="ld-tab' + (S.ladderKind === 'zt' ? ' active' : '') + '" data-kind="zt">连板天梯</button>' +
       '<button type="button" class="ld-tab' + (S.ladderKind === 'dt' ? ' active' : '') + '" data-kind="dt">跌停天梯</button></div>' +
-      '<div class="ld-tabs ld-scope" title="切换连板天梯龙头判定口径：行业=东财行业归属；概念=同花顺涨停原因+新浪概念成分，排名规则与概念主线龙一/龙二/龙三相同">' +
+      '<div class="ld-tabs ld-scope" title="切换连板天梯龙头判定口径：行业=东财行业归属；概念=同花顺涨停原因+东方财富概念成分，排名规则与概念主线龙一/龙二/龙三相同">' +
       '<button type="button" class="ld-tab' + (S.ladderRoleScope === 'industry' ? ' active' : '') + '" data-scope="industry">行业龙头</button>' +
       '<button type="button" class="ld-tab' + (S.ladderRoleScope === 'concept' ? ' active' : '') + '" data-scope="concept">概念龙头</button></div>' +
       '<select class="sel" id="ladderDate" title="切换交易日回看历史天梯">' +
@@ -1260,7 +1260,7 @@
           '<div class="note-box">空间板：' + space + '<br>梯队判读：' + E(ov.gap ? '存在断层，按 leader-game 框架属退潮前置信号，需次日 2/3 板补齐确认。' : '梯队连续无断层，情绪延续性优于断层结构。') +
           '<br>地位口径（非投资建议）：当前 <b>' + (scopeIsConcept ? '概念龙头' : '行业龙头') + '</b>。' +
           (scopeIsConcept
-            ? '按同花顺当日涨停原因标签优先、新浪概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
+            ? '按同花顺当日涨停原因标签优先、东方财富概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
             : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
           '<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
