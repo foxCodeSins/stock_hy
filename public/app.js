@@ -342,7 +342,7 @@
     applyModuleCfg();
     const qs = new URLSearchParams(location.search);
     const initTab = qs.get('tab');
-    if (initTab && ['watchlist', 'review', 'picks', 'live', 'lowbuy', 'relay', 'ai', 'pullback', 'support', 'ddx', 'dragon', 'auction', 'predict', 'enlighten'].indexOf(initTab) >= 0) switchTab(initTab);
+    if (initTab && ['watchlist', 'review', 'picks', 'live', 'lowbuy', 'relay', 'ai', 'pullback', 'support', 'ddx', 'dragon', 'kayidong', 'auction', 'predict', 'enlighten'].indexOf(initTab) >= 0) switchTab(initTab);
     // 深链：?stock=000001&period=week 直接打开个股K线弹窗
     const initStock = qs.get('stock');
     if (/^\d{6}$/.test(initStock || '')) {
@@ -4882,7 +4882,7 @@
       (S.kyMethodOpen
         ? '<div class="ddx-sub">' + (m.rules || []).map(r => '<div class="pb-step"><b>' + E(r.name) + '</b><span>' + E(r.text) + '</span></div>').join('') +
           '<div class="note-box">' + E(m.caveat || '') + '</div></div>'
-        : '<div class="small muted">规则化阈值推算，不是交易所认定；「成功」判定使用了事件之后的行情，仅用于复盘，不能当作当日选股信号。</div>') +
+        : '<div class="small muted">规则化阈值推算，不是交易所认定；「成功」指当日再涨停即踩线却主动压盘未涨停，当天的事件当天可见；后验行情仅作对照，不能当作当日选股信号。</div>') +
       '</div>';
   }
   function renderKaYidong() {
@@ -4943,6 +4943,7 @@
       '<td>' + PC(x.ret5, 1) + '</td>' +
       '<td>' + PC(x.ret10, 1) + '</td>' +
       '<td>' + kyVerdictTag(x.verdict) +
+        (x.verdictBasis ? '<div class="small muted" title="' + E(x.verdictBasis + (x.cumNote ? '｜' + x.cumNote : '')) + '">' + E(x.verdictBasis) + '</div>' : '') +
         (x.triggerDay !== null ? '<div class="small down">第 ' + E(x.triggerDay) + ' 日踩线</div>' : '') +
         (x.verdict === 'pending' ? '<div class="small muted">仅 ' + E(x.windowDays) + ' 日后验</div>' : '') + '</td>' +
       '</tr>';
