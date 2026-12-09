@@ -221,6 +221,27 @@ async function buildEmConceptMap(cand) {
   return map;
 }
 
+/** 概念归组统一入口：东财优先；东财不可用时降级新浪并如实标注，避免概念主线整块消失。 */
+async function getConceptUniverse() {
+  const em = await ds.getEmConceptBoards().catch(() => ({ concept: [], asOf: null, source: null }));
+  if (em.concept && em.concept.length) {
+    const boards = pickConceptBoards(em.concept);
+    return { boards, map: await buildEmConceptMap(boards), source: em.source, asOf: em.asOf, fallback: false };
+  }
+  const sina = await ds.getSectorBoards().catch(() => ({ concept: [], asOf: null }));
+  const boards = pickConceptBoards(sina.concept || []);
+  const sets = await limitedMap(boards, 4, async b => {
+    try { return { name: b.name, set: await ds.getSectorMembers(b.node) }; }
+    catch (e) { return null; }
+  });
+  const map = {};
+  sets.forEach(m => {
+    if (!m || !m.set || !m.set.size) return;
+    m.set.forEach(c => { (map[c] = map[c] || []).push(m.name); });
+  });
+  return { boards, map, source: ds.SOURCE_META.sina.label, asOf: sina.asOf, fallback: true };
+}
+
 async function buildDashboard(query) {
   const t0 = Date.now();
   const f = { ...query };
@@ -251,10 +272,10 @@ async function buildDashboard(query) {
   // 3) 概念成分映射：改用东方财富概念板块（题材分类）成分，替代新浪概念板块归组。
   //    仍取涨幅居前 + 覆盖面大的概念板块（排除宽基/指数/交易状态类泛概念），并发拉成分股；
   //    getEmConceptMembers 自带 2 分钟缓存，主看板刷新不会重复打接口。
-  const emConcepts = await ds.getEmConceptBoards().catch(() => ({ concept: [], asOf: null, source: null }));
-  const candConcepts = pickConceptBoards(emConcepts.concept);
-  const conceptMap = await buildEmConceptMap(candConcepts);
-  // 题材卡片里的板块涨跌幅引用同口径的东财概念板块，不再拿新浪同名板块凑数。
+  const conceptUniverse = await getConceptUniverse();
+  const candConcepts = conceptUniverse.boards;
+  const conceptMap = conceptUniverse.map;
+  // 题材卡片里的板块涨跌幅引用与成分同源的板块行情，东财不可用时沿用新浪并如实标注。
   const conceptBoardsForCard = { industry: boards.industry || [], concept: candConcepts };
   // 天梯独立概念映射：涨停原因标签优先，东财概念成分补充；不改动概念主线卡片的分组口径
   const ladderConceptMap = {};
@@ -403,7 +424,7 @@ async function buildDashboard(query) {
   };
 
   // 概率随主看板一起下发（按所选窗口缓存；冷启动不阻塞，后台算完后下次刷新带上）
-  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按东方财富概念板块成分股把当日涨停股重新分组（一只票可属多个概念；来源：' + (emConcepts.source || '东财概念板块暂不可用') + '），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', conceptBoards: candConcepts, conceptSource: emConcepts.source, conceptAsOf: emConcepts.asOf, themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用东方财富概念板块成分（' + candConcepts.length + ' 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
+  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按' + (conceptUniverse.fallback ? '新浪概念板块（东财暂不可用，已降级）' : '东方财富概念板块') + '成分股把当日涨停股重新分组（一只票可属多个概念；来源：' + (conceptUniverse.source || '概念板块暂不可用') + '），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', conceptBoards: candConcepts, conceptSource: conceptUniverse.source, conceptAsOf: conceptUniverse.asOf, conceptSourceFallback: conceptUniverse.fallback, themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用东方财富概念板块成分（' + candConcepts.length + ' 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
 }
 
 /* ─────────── 主线题材 · 历史回放（按交易日重算卡片） ─────────── */
@@ -411,12 +432,12 @@ const themeHistCache = createCache(600000);
 
 /** 历史概念口径：当日同花顺涨停原因优先，东方财富当前概念成分补充（与天梯概念龙头同源） */
 async function buildThemeConceptMap(date) {
-  const [emConcepts, ths] = await Promise.all([
-    ds.getEmConceptBoards().catch(() => ({ concept: [], source: null })),
+  const [cu, ths] = await Promise.all([
+    getConceptUniverse(),
     ds.getThsLimitUpReasons(date).catch(() => ({ byCode: {}, count: 0, reason: '同花顺涨停原因暂不可用' }))
   ]);
-  const cand = pickConceptBoards(emConcepts.concept);
-  const map = await buildEmConceptMap(cand);
+  const cand = cu.boards;
+  const map = cu.map;
   let thsTags = 0;
   Object.entries(ths.byCode || {}).forEach(([c, v]) => {
     const tags = String(v.reason || '').split(/[+＋、,，]/).map(s => s.trim()).filter(s => s && s.length <= 14).slice(0, 5);
@@ -425,7 +446,7 @@ async function buildThemeConceptMap(date) {
     thsTags++;
   });
   return {
-    map, boardCount: cand.length, names: cand.map(b => b.name), source: emConcepts.source || null,
+    map, boardCount: cand.length, names: cand.map(b => b.name), source: cu.source || null, fallback: cu.fallback,
     thsCount: ths.count || thsTags, thsSource: ths.source || null, thsReason: ths.reason || null
   };
 }
@@ -486,7 +507,7 @@ async function buildThemeHistory(query) {
       topThemes: allThemes.slice(0, 4), themeCount: allThemes.length,
       conceptThemes,
       themePromo: { industry: industryPromo, concept: conceptPromo },
-      conceptNote: '历史概念标签优先取同花顺当日涨停原因（' + (conceptInfo.thsCount || 0) + ' 只，' + (conceptInfo.thsSource || '暂不可用') + '），东方财富当前概念成分（' + (conceptInfo.boardCount || 0) + ' 个候选板块' + (conceptInfo.source ? '，' + conceptInfo.source : '') + '）补充；概念成分为当前口径，历史归属可能与当日不一致，已如实标注。',
+      conceptNote: '历史概念标签优先取同花顺当日涨停原因（' + (conceptInfo.thsCount || 0) + ' 只，' + (conceptInfo.thsSource || '暂不可用') + '），' + (conceptInfo.fallback ? '新浪当前概念成分（东财暂不可用，已降级）' : '东方财富当前概念成分') + '（' + (conceptInfo.boardCount || 0) + ' 个候选板块' + (conceptInfo.source ? '，' + conceptInfo.source : '') + '）补充；概念成分为当前口径，历史归属可能与当日不一致，已如实标注。',
       note: '按所选交易日的东财历史涨停 / 炸板 / 跌停池，复用与实时主线题材完全相同的量价规则重放；题材晋级率只使用该日及之前的历史池，不引用当前板块涨跌幅，避免未来函数。页面其他复盘区块仍为实时数据。',
       source: ds.SOURCE_META.emPool.label,
       asOf: new Date().toISOString()
@@ -783,9 +804,9 @@ const profileCache = createCache(300000);
 
 async function getStockBoardMaps() {
   return cachedCall(boardMapCache, 'stock:board-maps', false, async () => {
-    const [boards, emConcepts] = await Promise.all([
+    const [boards, cu] = await Promise.all([
       ds.getSectorBoards().catch(() => ({ industry: [], concept: [], asOf: null })),
-      ds.getEmConceptBoards().catch(() => ({ concept: [], asOf: null, source: null }))
+      getConceptUniverse()
     ]);
     const inds = boards.industry || [];
     const indSets = await limitedMap(inds, 8, async b => {
@@ -797,14 +818,14 @@ async function getStockBoardMaps() {
       m.set.forEach(c => { (industryMap[c] = industryMap[c] || []).push(m.name); });
     });
 
-    const cand = pickConceptBoards(emConcepts.concept);
-    const conceptMap = await buildEmConceptMap(cand);
+    const cand = cu.boards;
+    const conceptMap = cu.map;
     return {
       industryMap, conceptMap, conceptNames: cand.map(b => b.name),
       industryBoardCount: inds.length, conceptBoardCount: cand.length,
-      conceptSource: emConcepts.source || null,
-      asOf: boards.asOf || emConcepts.asOf || null,
-      source: ds.SOURCE_META.sina.label + ' / ' + (emConcepts.source || '东财概念暂不可用')
+      conceptSource: cu.source || null, conceptSourceFallback: cu.fallback,
+      asOf: boards.asOf || cu.asOf || null,
+      source: ds.SOURCE_META.sina.label + ' / ' + (cu.source || '概念板块暂不可用')
     };
   });
 }
@@ -848,7 +869,7 @@ async function getStockProfile(code, force) {
       },
       sources: {
         industry: '新浪行业板块成分归属' + (emIndustry ? '；当日涨停股优先显示东方财富涨停池行业字段' : ''),
-        concept: (maps.conceptSource || '东方财富概念板块') + '成分归属（涨幅前 10 + 覆盖面前 6，已排除指数/宽基/交易状态类泛概念）',
+        concept: (maps.conceptSourceFallback ? '新浪概念板块（东财暂不可用，已降级）' : (maps.conceptSource || '东方财富概念板块')) + '成分归属（涨幅前 10 + 覆盖面前 6，已排除指数/宽基/交易状态类泛概念）',
         theme: '同花顺涨停池 reason_type 原文拆分',
         reason: ths.source || null,
         boardCount: { industry: maps.industryBoardCount, concept: maps.conceptBoardCount },
@@ -2538,10 +2559,8 @@ const server = http.createServer(async (req, res) => {
     // 一座概念板块可覆盖多只涨停股，一股也可归属多个概念；仅在候选概念板块内建立映射，
     // 未覆盖个股在前端标为「概念未覆盖」，不强行归为概念龙头。
     async function buildLadderConceptMap() {
-      const emConcepts = await ds.getEmConceptBoards().catch(() => ({ concept: [], source: null }));
-      const cand = pickConceptBoards(emConcepts.concept);
-      const map = await buildEmConceptMap(cand);
-      return { map, boardCount: cand.length, names: cand.map(b => b.name), source: emConcepts.source || null };
+      const cu = await getConceptUniverse();
+      return { map: cu.map, boardCount: cu.boards.length, names: cu.boards.map(b => b.name), source: cu.source || null, fallback: cu.fallback };
     }
     if (u.pathname === '/api/ladder') {
       const hist = await ds.getPoolFullHistory(15, true).catch(() => ({ dates: [], byDate: {} }));
@@ -2721,7 +2740,7 @@ const server = http.createServer(async (req, res) => {
         zt: markedZt, zbCount: zb.length, dt, firstBoardSeed: seedStat,
         edgeStats: histEdge,
         conceptMap,
-        conceptMapNote: '历史概念标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '），东方财富当前概念成分（' + (conceptMapInfo.boardCount || 0) + ' 个候选板块' + (conceptMapInfo.source ? '，' + conceptMapInfo.source : '') + '）补充；若该日原因不可用，则仅保留当前成分口径，已如实标注。',
+        conceptMapNote: '历史概念标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '），' + (conceptMapInfo.fallback ? '新浪当前概念成分（东财暂不可用，已降级）' : '东方财富当前概念成分') + '（' + (conceptMapInfo.boardCount || 0) + ' 个候选板块' + (conceptMapInfo.source ? '，' + conceptMapInfo.source : '') + '）补充；若该日原因不可用，则仅保留当前成分口径，已如实标注。',
         nextDate,
         poolIntegrityNote: '东财历史涨停池偶发返回不完整快照；当前查看日与下一交易日已强制重拉并与缓存按代码取并集，避免漏票。',
         nextResultNote: '次日实际结果以 D+1 涨停池 / 炸板池为准，并用腾讯前复权日K独立校验：池缺票或连板数口径异常时按真实日K补正为晋级（角标提示「已按真实日K补正」）；池判定晋级但日K不涨停时标注冲突、仍以涨停池为准。概率标记只用截至该日的数据，D+1 数据仅作事后验证。',
