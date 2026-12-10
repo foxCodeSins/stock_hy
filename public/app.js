@@ -952,6 +952,14 @@
       const resultTag = (showResult && nr.result !== 'promoted')
         ? '<div class="em-next-row"><span class="em-next tag ' + nr.cls + '" title="' + nrTitle + '">' + E(nr.label) + (nr.note ? '<i class="em-next-fix">*</i>' : '') + '</span></div>'
         : '';
+      // 2 板+ 右上角「分歧 / 一致」晋级率角标（::before），与现有 edge/seed 角标（::after）并存
+      const dtypeCorner = bNow >= 2 ? dtypeCornerOf(x.dtypeMark) : null;
+      if (dtypeCorner) {
+        corner = (corner || '') + ' data-dtype-corner="' + E(dtypeCorner.text) + '"';
+        const dtStyle = '--dtc:' + dtypeCorner.color + ';--dtcbg:' + dtypeCorner.bg;
+        style = style ? style.replace(/^ style="/, ' style="' + dtStyle + ';') : ' style="' + dtStyle + '"';
+        if (edge || seed) cardCls += ' has-dtype-after';
+      }
       const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 东方财富概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
         (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
         (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
@@ -966,7 +974,8 @@
           '%（样本 n=' + x.cumRate.n + '，按累计涨停次数分档回测）' : '') +
         (edge ? '\n历史优势组合：' + dgEdgeTitle(edge, edgeStatsForDay) : '') +
         (seed ? '\n首板种子：' + seed.label + '，历史晋级 ' + seed.prob + '% / 成龙 ' + seed.dragonProb +
-          '%（命中 ' + seed.score + ' 项：' + seed.reasons.join('、') + '）' : '');
+          '%（命中 ' + seed.score + ' 项：' + seed.reasons.join('、') + '）' : '') +
+        (dtypeCorner ? '\n' + dtypeCorner.tip : '');
       const cumTag = cumLabel
         ? '<span class="em-cum" title="近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow + ' 板（反包 / 断板再板）' +
           (x.cumRate ? '；同类反包票历史次日晋级 ' + x.cumRate.rate + '%（' + x.cumRate.tier + '，n=' + x.cumRate.n + '）' : '') + '">' +
@@ -2594,6 +2603,35 @@
   }
   function dgEdgeStyle(edge) {
     return '--edge:' + edge.color + ';--edge-bg:' + edge.bg;
+  }
+  /* 连板天梯 2 板+ 右上角「分歧 / 一致」晋级率角标：按当日分歧类型取 byDtype 的历史晋级率。
+     纯展示：类型与概率均来自服务端 edgeStats，前端只做映射与着色，不臆造数字。 */
+  const DTYPE_MARK = {
+    '良性分歧': { short: '良性分歧', color: '#d92b2b', bg: '#fdecec', kind: 'div' },
+    '恶性分歧': { short: '恶性分歧', color: '#6d4bd6', bg: '#f1edfd', kind: 'div' },
+    '分歧偏弱': { short: '分歧偏弱', color: '#2f6fd0', bg: '#eaf2fd', kind: 'div' },
+    '中性': { short: '中性', color: '#667085', bg: '#eef1f5', kind: 'div' },
+    '一致加速': { short: '一致加速', color: '#d97706', bg: '#fdf3e4', kind: 'cons' }
+  };
+  function dtypeRateOf(dtype) {
+    const rows = (S.edgeStats && S.edgeStats.byDtype) || [];
+    const hit = rows.find(r => String(r.key) === String(dtype));
+    return hit && hit.rate !== null && hit.rate !== undefined
+      ? { rate: Number(hit.rate).toFixed(1) + '%', n: hit.n || 0 }
+      : null;
+  }
+  function dtypeCornerOf(dm) {
+    if (!dm || !dm.dtype) return null;
+    const meta = DTYPE_MARK[dm.dtype] || DTYPE_MARK['中性'];
+    const r = dtypeRateOf(dm.dtype);
+    return {
+      text: meta.short + ' ' + (r ? r.rate : '—'),
+      color: meta.color, bg: meta.bg, kind: meta.kind,
+      n: r ? r.n : 0,
+      tip: '当日' + dm.dtype + '（一致度 ' + E(dm.consensus) + ' / 分歧度 ' + E(dm.divergence) +
+        '）· 历史同状态次日晋级 ' + (r ? r.rate + '（n=' + r.n + '）' : '暂无样本') +
+        '；仅为历史样本，不代表未来收益'
+    };
   }
   function dgEdgeTitle(edge, st) {
     const s = st || S.edgeStats;

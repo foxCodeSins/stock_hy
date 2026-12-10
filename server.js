@@ -361,6 +361,9 @@ async function buildDashboard(query) {
   const edgeStats = getEdgeStatsSnapshot(f.edgeDays);
   const dragonEdges = an.dragonEdgeMarks(pools, prevHistory, edgeStats && edgeStats.marks, edgeStats && edgeStats.smallMarks);
   ladderPool.forEach(x => { if (dragonEdges[x.code]) x.dragonEdge = dragonEdges[x.code]; });
+  // 连板股当日「一致 / 分歧」状态：仅 ≥2 板，供天梯卡片右上角角标按分歧类型显示对应历史晋级率
+  const dtypeMap = an.dragonDtypeOf(pools);
+  ladderPool.forEach(x => { if (dtypeMap[x.code]) x.dtypeMark = dtypeMap[x.code]; });
   // 首板龙头种子：最近历史回测的分档概率，挂到当日首板卡片（历史日期的天梯不误用当日标记）
   const seed = an.firstBoardSeedBacktest(prevHistory, pools, { asOf: beijingNow().now });
   ladderPool.forEach(x => { if (seed.marks[x.code]) x.seedMark = seed.marks[x.code]; });
