@@ -364,6 +364,9 @@ async function buildDashboard(query) {
   // 连板股当日「一致 / 分歧」状态：仅 ≥2 板，供天梯卡片右上角角标按分歧类型显示对应历史晋级率
   const dtypeMap = an.dragonDtypeOf(pools);
   ladderPool.forEach(x => { if (dtypeMap[x.code]) x.dtypeMark = dtypeMap[x.code]; });
+  // 梯队地位标签（卡位股）：与「明日龙头」dragonRole 同源，只用当日涨停池，不含未来数据、不参与评分
+  const ladderRoles = an.ladderRoleMarks(pools, prevHistory);
+  ladderPool.forEach(x => { if (ladderRoles[x.code]) x.ladderRole = ladderRoles[x.code]; });
   // 首板龙头种子：最近历史回测的分档概率，挂到当日首板卡片（历史日期的天梯不误用当日标记）
   const seed = an.firstBoardSeedBacktest(prevHistory, pools, { asOf: beijingNow().now });
   ladderPool.forEach(x => { if (seed.marks[x.code]) x.seedMark = seed.marks[x.code]; });
@@ -2770,6 +2773,11 @@ const server = http.createServer(async (req, res) => {
       const edgeSmall = histEdge ? histEdge.smallMarks : (edgeSnapshot && edgeSnapshot.smallMarks);
       try { dragonEdges = an.dragonEdgeMarks(dayPools, histUpTo, edgeMarks, edgeSmall); }
       catch (e) { console.warn('[ladder] 历史优势组合标记失败：' + e.message); }
+      /* 梯队地位标签（卡位股）：按「截至该日」的当日涨停池重放 dragonRole，与明日龙头同源，
+         只用该日结构、不含该日之后的任何结果，切换历史日期时会随当日最高板自然变化。 */
+      let ladderRoles = {};
+      try { ladderRoles = an.ladderRoleMarks(dayPools, histUpTo); }
+      catch (e) { console.warn('[ladder] 梯队地位标记失败：' + e.message); }
       // 严重异动标记：历史回放只用到该日（含）的日K，不引入该日之后的行情，避免未来函数。
       // 同一批日K同时用于次日晋级的事后校验（D+1 已发生事实，不参与当日任何概率标记）。
       let severeMarks = {}, klineByCode = {};
@@ -2846,6 +2854,7 @@ const server = http.createServer(async (req, res) => {
         cumRate: cumMarks[x.code] || null,
         dragonEdge: dragonEdges[x.code] || null,
         severeMark: severeMarks[x.code] || null,
+        ladderRole: ladderRoles[x.code] || null,
         nextResult: nextResults[x.code] || null
       }));
       return sendJson(res, {
