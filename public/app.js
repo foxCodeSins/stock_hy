@@ -952,23 +952,34 @@
       const resultTag = (showResult && nr.result !== 'promoted')
         ? '<div class="em-next-row"><span class="em-next tag ' + nr.cls + '" title="' + nrTitle + '">' + E(nr.label) + (nr.note ? '<i class="em-next-fix">*</i>' : '') + '</span></div>'
         : '';
-      // 2 板+ 右上角「分歧 / 一致」晋级率角标（::before），与现有 edge/seed 角标（::after）并存
-      const dtypeCorner = bNow >= 2 ? dtypeCornerOf(x.dtypeMark) : null;
+      // 梯队地位（与「明日龙头」dragonRole 同源）：卡位股不单独成标签，并入角标「卡位股 + 一致/分歧 + 晋级率」
+      const lr = x.ladderRole || null;
+      const isKw = !!(lr && lr.role === '卡位股');
+      const kwReason = isKw ? (lr.roleReason || '') : '';
+      // 顶部角标去重：左上已有 edge / seed 组合角标（本身已含「角色+分歧+晋级率」）时，
+      // 不再叠加右上 dtype 角标，避免窄卡片上两个长角标互相重叠。
+      // 无左上组合角标时由右上承载晋级率；卡位股在文字前加「★ 卡位股+」，与以前组合角标同形。
+      const hasCornerMark = !!(corner && (corner.indexOf('data-edge-corner') >= 0 || corner.indexOf('data-seed-corner') >= 0));
+      const dtypeBase = bNow >= 2 ? dtypeCornerOf(x.dtypeMark) : null;
+      const kwIntro = '卡位股（' + kwReason + '；全场最高板下一档，与「明日龙头」同源）· ';
+      const dtypeCorner = !hasCornerMark
+        ? (dtypeBase
+            ? Object.assign({}, dtypeBase, {
+                text: (isKw ? '★ 卡位股+' : '') + dtypeBase.text,
+                tip: (isKw ? kwIntro : '') + dtypeBase.tip +
+                  (isKw ? '；角标晋级率为当日该【分歧 / 一致类型】全体样本的历史次日晋级率，非「卡位股+类型」组合口径' : '')
+              })
+            : (isKw
+                // 历史回放等场景该日无分歧类型样本：仍以角标标出梯队地位，不臆造晋级率
+                ? { text: '★ 卡位股', color: '#c2410c', bg: '#fdf3e4',
+                    tip: kwIntro + '该日无分歧 / 一致类型或晋级率样本，仅标注当日梯队地位；不含次日结果 / 概率' }
+                : null))
+        : null;
       if (dtypeCorner) {
         corner = (corner || '') + ' data-dtype-corner="' + E(dtypeCorner.text) + '"';
         const dtStyle = '--dtc:' + dtypeCorner.color + ';--dtcbg:' + dtypeCorner.bg;
         style = style ? style.replace(/^ style="/, ' style="' + dtStyle + ';') : ' style="' + dtStyle + '"';
-        if (edge || seed) cardCls += ' has-dtype-after';
       }
-      // 梯队地位标签（与「明日龙头」dragonRole 同源）：只展示「卡位股」，独立一行显眼显示
-      const lr = x.ladderRole || null;
-      const isKw = !!(lr && lr.role === '卡位股');
-      const kwTitle = isKw
-        ? E('卡位股：' + (lr.roleReason || '') + '（按当日涨停池全场最高板下一档机械判定，与「明日龙头」同一地位口径；仅为当日梯队结构标签，不含次日结果、概率或评分）')
-        : '';
-      const kwTag = isKw
-        ? '<div class="em-kw-row"><span class="em-kw" title="' + kwTitle + '">★ 卡位股</span></div>'
-        : '';
       const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 东方财富概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
         (isKw ? '\n梯队地位：卡位股（' + (lr.roleReason || '') + '；按当日全场最高板下一档判定，与「明日龙头」同源）' : '') +
         (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
@@ -994,7 +1005,6 @@
       return '<div class="' + cardCls + (sevTag ? ' em-sev-card' : '') + (promotedCorner ? ' em-promoted-card' : '') + '"' + corner + style + ' title="' + E(ttl) + '">' +
         (sevTag ? '<div class="em-severe-row">' + sevTag + '</div>' : '') +
         '<div class="em-stock-head"><b>' + sn(x.code, x.name) + '</b><span class="em-code">' + E(x.code) + '</span></div>' +
-        kwTag +
         '<div class="em-stock-ind">' + E(lineLabel) +
         (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : '') + '</div>' +
         '<div class="em-stock-meta"><span>首封 ' + E(x.firstSeal || '—') + '</span>' +
@@ -1292,7 +1302,7 @@
           (scopeIsConcept
             ? '按同花顺当日涨停原因标签优先、东方财富概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
             : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
-          '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构标签，不含次日结果 / 概率，也不参与评分。仅该档个股显示 <b style="color:#c2410c">★ 卡位股</b> 标签，悬停可看判定依据。' +
+          '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构信息，不含次日结果 / 概率，也不参与评分。不单独成标签，<b>并入顶部角标</b>显示为「★ 卡位股+一致加速 晋级率」这类组合形式（与历史优势组合角标同形，左上角标已含角色时不再重复叠加右上分歧角标），悬停可看判定依据。' +
           '<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
       '</div></div>' +
