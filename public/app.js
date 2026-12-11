@@ -957,10 +957,11 @@
       const isKw = !!(lr && lr.role === '卡位股');
       const kwReason = isKw ? (lr.roleReason || '') : '';
       // 顶部角标去重：左上已有 edge / seed 组合角标（本身已含「角色+分歧+晋级率」）时，
-      // 不再叠加右上 dtype 角标，避免窄卡片上两个长角标互相重叠。
-      // 无左上组合角标时由右上承载晋级率；卡位股在文字前加「★ 卡位股+」，与以前组合角标同形。
+      // 不再叠加 dtype 角标，避免窄卡片上两个长角标互相重叠。
+      // 无左上组合角标时由 dtype 角标承载晋级率；两类角标统一贴左上、共用 edgeTone 色板并染整卡，
+      // 卡位股在文字前加「★ 卡位股+」，与以前组合角标同形。
       const hasCornerMark = !!(corner && (corner.indexOf('data-edge-corner') >= 0 || corner.indexOf('data-seed-corner') >= 0));
-      const dtypeBase = bNow >= 2 ? dtypeCornerOf(x.dtypeMark) : null;
+      const dtypeBase = bNow >= 2 ? dtypeCornerOf(x.dtypeMark, edgeStatsForDay) : null;
       const kwIntro = '卡位股（' + kwReason + '；全场最高板下一档，与「明日龙头」同源）· ';
       const dtypeCorner = !hasCornerMark
         ? (dtypeBase
@@ -970,9 +971,10 @@
                   (isKw ? '；角标晋级率为当日该【分歧 / 一致类型】全体样本的历史次日晋级率，非「卡位股+类型」组合口径' : '')
               })
             : (isKw
-                // 历史回放等场景该日无分歧类型样本：仍以角标标出梯队地位，不臆造晋级率
-                ? { text: '★ 卡位股', color: '#c2410c', bg: '#fdf3e4',
-                    tip: kwIntro + '该日无分歧 / 一致类型或晋级率样本，仅标注当日梯队地位；不含次日结果 / 概率' }
+                // 历史回放等场景该日无分歧类型样本：仍以角标标出梯队地位，不臆造晋级率；
+                // 无晋级率时取统一色板最低档，避免引入色板之外的第三种橙红色
+                ? { text: '★ 卡位股', color: edgeTone(0).color, bg: edgeTone(0).bg,
+                    tip: kwIntro + '该日无分歧 / 一致类型或晋级率样本，仅标注当日梯队地位；不含次日结果 / 概率，颜色取统一色板最低档' }
                 : null))
         : null;
       if (dtypeCorner) {
@@ -1302,7 +1304,8 @@
           (scopeIsConcept
             ? '按同花顺当日涨停原因标签优先、东方财富概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
             : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
-          '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构信息，不含次日结果 / 概率，也不参与评分。不单独成标签，<b>并入顶部角标</b>显示为「★ 卡位股+一致加速 晋级率」这类组合形式（与历史优势组合角标同形，左上角标已含角色时不再重复叠加右上分歧角标），悬停可看判定依据。' +
+          '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构信息，不含次日结果 / 概率，也不参与评分。不单独成标签，<b>并入顶部角标</b>显示为「★ 卡位股+一致加速 晋级率」这类组合形式（与历史优势组合角标同形；同一张卡片只显示一个角标，不叠加）。' +
+          '<br><b>角标颜色</b>：历史优势组合角标与分歧 / 一致角标统一贴左上、共用一套<b>按晋级率分档</b>的色板（红 ≥45% / 紫 ≥35% / 蓝 ≥30%，无样本取最低档），并同样染整卡边框底色；颜色只反映晋级率高低，不随分歧类型或名单滚动跳色。历史回放用截至该日重算的统计，不用今日实时数字。' +
           '<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
       '</div></div>' +
@@ -2626,33 +2629,39 @@
   function dgEdgeStyle(edge) {
     return '--edge:' + edge.color + ';--edge-bg:' + edge.bg;
   }
-  /* 连板天梯 2 板+ 右上角「分歧 / 一致」晋级率角标：按当日分歧类型取 byDtype 的历史晋级率。
-     纯展示：类型与概率均来自服务端 edgeStats，前端只做映射与着色，不臆造数字。 */
+  /* 连板天梯 2 板+ 「分歧 / 一致」晋级率角标：按当日分歧类型取 byDtype 的历史晋级率。
+     纯展示：类型与概率均来自服务端 edgeStats，前端只做映射与着色，不臆造数字。
+     色板统一：与左上「历史优势组合」角标共用 EDGE_TONES / edgeTone（按晋级率分档），
+     不再按分歧类型固定色，避免同一个「一致加速」在同屏出现红 / 紫 / 蓝 / 橙多种颜色。 */
   const DTYPE_MARK = {
-    '良性分歧': { short: '良性分歧', color: '#d92b2b', bg: '#fdecec', kind: 'div' },
-    '恶性分歧': { short: '恶性分歧', color: '#6d4bd6', bg: '#f1edfd', kind: 'div' },
-    '分歧偏弱': { short: '分歧偏弱', color: '#2f6fd0', bg: '#eaf2fd', kind: 'div' },
-    '中性': { short: '中性', color: '#667085', bg: '#eef1f5', kind: 'div' },
-    '一致加速': { short: '一致加速', color: '#d97706', bg: '#fdf3e4', kind: 'cons' }
+    '良性分歧': { short: '良性分歧' },
+    '恶性分歧': { short: '恶性分歧' },
+    '分歧偏弱': { short: '分歧偏弱' },
+    '中性': { short: '中性' },
+    '一致加速': { short: '一致加速' }
   };
-  function dtypeRateOf(dtype) {
-    const rows = (S.edgeStats && S.edgeStats.byDtype) || [];
+  /* st 为「截至该日重算」的统计（历史回放由 /api/ladder 下发）；不传则用今日实时统计，杜绝未来数据。 */
+  function dtypeRateOf(dtype, st) {
+    const s = st || S.edgeStats;
+    const rows = (s && s.byDtype) || [];
     const hit = rows.find(r => String(r.key) === String(dtype));
     return hit && hit.rate !== null && hit.rate !== undefined
-      ? { rate: Number(hit.rate).toFixed(1) + '%', n: hit.n || 0 }
+      ? { rate: Number(hit.rate).toFixed(1) + '%', raw: Number(hit.rate), n: hit.n || 0 }
       : null;
   }
-  function dtypeCornerOf(dm) {
+  function dtypeCornerOf(dm, st) {
     if (!dm || !dm.dtype) return null;
     const meta = DTYPE_MARK[dm.dtype] || DTYPE_MARK['中性'];
-    const r = dtypeRateOf(dm.dtype);
+    const r = dtypeRateOf(dm.dtype, st);
+    const tone = edgeTone(r ? r.raw : 0);
     return {
       text: meta.short + ' ' + (r ? r.rate : '—'),
-      color: meta.color, bg: meta.bg, kind: meta.kind,
+      color: tone.color, bg: tone.bg, cls: tone.cls,
       n: r ? r.n : 0,
-      tip: '当日' + dm.dtype + '（一致度 ' + E(dm.consensus) + ' / 分歧度 ' + E(dm.divergence) +
+      tip: (st ? '截至该日统计' : '实时统计') + '：当日' + dm.dtype +
+        '（一致度 ' + E(dm.consensus) + ' / 分歧度 ' + E(dm.divergence) +
         '）· 历史同状态次日晋级 ' + (r ? r.rate + '（n=' + r.n + '）' : '暂无样本') +
-        '；仅为历史样本，不代表未来收益'
+        '；颜色按晋级率分档（与组合角标同一色板）；仅为历史样本，不代表未来收益'
     };
   }
   function dgEdgeTitle(edge, st) {
