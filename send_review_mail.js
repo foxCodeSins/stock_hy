@@ -35,7 +35,8 @@ const { captureReview } = require('./capture_review');
   console.log('[邮件] 主题：' + mail.subject + '（内嵌截图：' + (mail.inlineImages.length ? '是' : '否') + '）');
   const r = await mailer.sendMail(cfg, mail);
   console.log('[邮件] 发送成功：' + r.to.join('、'));
-  console.log('[邮件] 数据时点：' + ((d.meta && d.meta.poolDate) || '—'));
+  console.log('[邮件] 数据时点：' + ((d.meta && d.meta.poolDate) || '—') +
+    ' · 实时快照：' + ((d.meta && d.meta.quoteTick) || '—'));
   console.log('[邮件] 生成时间：' + ((d.meta && d.meta.generatedAt) || '—'));
 })().catch(e => {
   console.error('[邮件] 发送失败：' + (e && e.message || e));
