@@ -931,12 +931,12 @@
         corner = ' data-seed-corner="★ 晋级 ' + E(seed.prob) + '%"';
         style = ' style="--fs:' + E(seed.color) + ';--fs-bg:' + E(seed.bg) + '"';
       }
-      // 严重异动：交易所严重异常波动阈值距离（10日+100% 再需几个涨停），与明日龙头同口径
+      // 严重异动：天梯只显示「即将严重异动」一档；已达 / 临近 / 累计波动偏高均不显示
       const sev = x.severeMark || null;
-      const sevLabels = { triggered: '已达严重异动', imminent: '即将严重异动', near: '临近严重异动', watch: '累计波动偏高' };
-      const sevTag = (S.ladderMarks.severe && sev && sevLabels[sev.level])
-        ? '<span class="em-severe sev-' + E(sev.level) + '" title="' + E(sev.label + '：10 日累计涨幅 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
-          '，距 +100% 阈值还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（真实日K近似口径，非交易所认定）') + '">' + E(sevLabels[sev.level]) + '</span>'
+      const sevShow = !!(S.ladderMarks.severe && sev && sev.level === 'imminent');
+      const sevTag = sevShow
+        ? '<span class="em-severe sev-imminent" title="' + E(sev.label + '：10 日累计涨幅 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
+          '，距 +100% 阈值还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（真实日K近似口径，非交易所认定）') + '">即将严重异动</span>'
         : '';
       // 历史回放：带晋级概率标记的票，附上次日实际结果，方便与概率对照
       // 「未再涨停」是无信息的默认态，不显示；「晋级」改为卡片左下角边框的显眼红色角标
@@ -989,7 +989,7 @@
           '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' +
           (nr.klinePct === null || nr.klinePct === undefined ? '' : '，真实日K ' + nr.klinePct + '%') +
           (nr.note ? '，' + nr.note : '') : '') +
-        (sev && sevLabels[sev.level] ? '\n严重异动：' + sevLabels[sev.level] + '，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
+        (sevShow ? '\n严重异动：即将严重异动，10 日累计 ' + (sev.cum10 === null ? '—' : sev.cum10 + '%') +
           '，距 +100% 还需 ' + (sev.need10 === null ? '—' : sev.need10) + ' 个涨停（近似口径，非交易所认定）' : '') +
         (cumLabel ? '\n累计板型：' + cumLabel + '（近 ' + cumD + ' 日累计涨停 ' + cumB + ' 次，当前连续 ' + bNow +
           ' 板；属反包 / 断板再板，非连续 ' + cumB + ' 连板）' : '') +
@@ -1297,7 +1297,7 @@
           (S.ladderMarks.edge ? dgEdgeLegendCard(true, ladderIsHistory ? (S.ladderData.edgeStats || null) : null) : '') +
           (S.ladderMarks.seed ? seedLegendCard(ladderIsHistory ? (S.ladderData.firstBoardSeed || null) : d.firstBoardSeed, ladderIsHistory) : '') +
           (S.ladderMarks.severe ? '<div class="note-box" style="margin:0 0 8px"><b>严重异动标记</b>（与「明日龙头」同口径）：按真实日K算近 10 个交易日累计涨幅距交易所严重异常波动常见阈值 +100% 还差几个涨停——' +
-            '<b style="color:#b91c1c">已达严重异动</b>（10 日累计≥+100%）、<b style="color:#b91c1c">即将严重异动</b>（再涨 1 个涨停即达）、<span style="color:#c2620f">临近严重异动</span>（再涨 2 个涨停）。' +
+            '天梯仅显示 <b style="color:#b91c1c">即将严重异动</b>（再涨 1 个涨停即达）；已达、临近与累计波动偏高等更宽或更弱的档位不在天梯展示。' +
             '这是<b>阈值距离推算，不是交易所认定，也不是次日涨跌预测</b>；各板块细则以交易所现行规则与公司公告为准，悬停可看该股具体累计涨幅与所需涨停数。</div>' : '') +
           '<div class="note-box">空间板：' + space + '<br>梯队判读：' + E(ov.gap ? '存在断层，按 leader-game 框架属退潮前置信号，需次日 2/3 板补齐确认。' : '梯队连续无断层，情绪延续性优于断层结构。') +
           '<br>地位口径（非投资建议）：当前 <b>' + (scopeIsConcept ? '概念龙头' : '行业龙头') + '</b>。' +
