@@ -662,7 +662,8 @@ async function buildPullback(query) {
   return { meta, summary, methodology: an.PULLBACK_METHOD, list };
 }
 
-/** 从东财涨停 / 炸板 / 跌停池提取个股当日封单快照（分时图用）；未入池返回 null
+/** 从涨停 / 炸板 / 跌停池提取个股当日封单快照（分时图用）；未入池返回 null
+ *  涨停池封单额在收盘后优先取 StockAPI ceilingAmount（真实收盘封单额），盘中/异常时回退东财 fund；
  *  跌停池同样带 fund（封单额）、fbt（首次封跌停）、oc（撬板次数），此前漏读导致跌停股无封单额 */
 function stockSeal(pools, code) {
   const p = pools || {};
@@ -679,6 +680,11 @@ function stockSeal(pools, code) {
     limitUpPrice: x.limitUpPrice === undefined ? null : x.limitUpPrice,
     sealFund: x.sealFund === undefined ? null : x.sealFund,
     sealFundRatio: x.sealFundRatio === undefined ? null : x.sealFundRatio,
+    sealFundSource: x.sealFundSource || null,
+    sealFundCap: x.sealFundCap === undefined ? null : x.sealFundCap,
+    sealFundAsOf: x.sealFundAsOf || null,
+    sealFundOriginal: x.sealFundOriginal === undefined ? null : x.sealFundOriginal,
+    sealFundOriginalRatio: x.sealFundOriginalRatio === undefined ? null : x.sealFundOriginalRatio,
     firstSeal: x.firstSeal || null, lastSeal: x.lastSeal || null,
     brokenCount: x.brokenCount === undefined ? null : x.brokenCount,
     boards: x.boards === undefined ? null : x.boards,

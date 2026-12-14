@@ -6192,7 +6192,8 @@
           (Number.isFinite(seal.sealFundRatio) && seal.sealFundRatio !== null ? sideRow('占流通', N(seal.sealFundRatio) + '%', '') : '') +
           sideRow(isDt ? '首封跌停' : '首封时间', E(seal.firstSeal || '—'), '') +
           sideRow(isDt ? '撬板次数' : '炸板次数', (Number(seal.brokenCount) || 0) + ' 次', Number(seal.brokenCount) > 0 ? (isDt ? '' : 'down') : '') +
-          '<div class="sm-side-seal-foot">' + E(String(seal.date || '')) + ' · ' + E(seal.source || '') + '</div>' +
+          '<div class="sm-side-seal-foot">' + E(String(seal.date || '')) + ' · ' +
+            E(seal.sealFundSource ? seal.sealFundSource + '（收盘封单额）' : (seal.source || '')) + '</div>' +
         '</div>'
       : '<div class="sm-side-seal is-none"><div class="sm-side-seal-h"><b>涨停 / 跌停封单</b></div>' +
         '<div class="sm-side-seal-none">该股当日未进入涨停 / 炸板 / 跌停池，无封单快照</div></div>';
@@ -6485,7 +6486,12 @@
           '<br>' + (md.granularity === 5 ? '5 分钟线每根为该 5 分钟收盘价与区间成交量，走势与 1 分钟一致，但不及后者细腻。' : '分钟级数据，不是逐笔成交，不构成投资建议。') + '</div>');
       } else {
         smSetFoot('<div class="note-box">分时数据来自腾讯证券公开接口（每分钟价格 / 成交量 / 成交额）；均价线＝累计成交额 ÷ 累计成交量，与行情软件口径一致。' +
-          '<br><b>封单：</b>' + (seal ? '东方财富' + (seal.kind === 'dt' ? '跌停' : seal.kind === 'zb' ? '炸板' : '涨停') + '池 ' + E(String(seal.date || '')) + ' 快照（封单额 / 占流通市值 / ' + (seal.kind === 'dt' ? '首封跌停 / 撬板次数 / 连续跌停天数' : '首封 / 炸板次数') + '），随分时同步刷新；是池内快照，不是逐笔或分钟连续封单曲线。' : '该股当日未进入涨停 / 炸板 / 跌停池，故无封单快照。') +
+          '<br><b>封单：</b>' + (seal
+            ? (seal.sealFundSource
+                ? '封单额采用 <b>' + E(seal.sealFundSource) + '</b> 的收盘封单额 ceilingAmount，封流比＝封单额 ÷ 同源流通市值（' + E(String(seal.date || '')) + '）；'
+                : '封单额来自东方财富' + (seal.kind === 'dt' ? '跌停' : seal.kind === 'zb' ? '炸板' : '涨停') + '池实时快照（盘中口径，' + E(String(seal.date || '')) + '）；') +
+              '首封 / 炸板次数等仍取东财池，随分时刷新；是池内快照，不是逐笔或分钟连续封单曲线。'
+            : '该股当日未进入涨停 / 炸板 / 跌停池，故无封单快照。') +
           '<br><b>市值 / 估值：</b>总市值 / 流通市值（亿元）与 PE(动) / PB 为腾讯证券实时快照，仅代表当前时点；历史分时下隐藏。' +
           '<br><b>当日资金：</b>' + E(fn.caliber || '主力净额=超大单+大单（东方财富日线资金流口径）') + '，与下方日K资金柱同口径。' +
           (trading
