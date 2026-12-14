@@ -807,6 +807,8 @@
   /* ─────────────── 复盘计划 ─────────────── */
   function renderReview(d) {
     const ov = d.overview, rv = d.review, m = d.meta;
+    // 邮件截图模式（?mailshot=1）：只呈现当日实时数据，隐藏「昨日连板天梯」等历史梯队块
+    const mailshot = new URLSearchParams(location.search).has('mailshot');
     const facts = rv.facts.map(f => '<div class="fact"><div class="fl">' + E(f.label) + '</div><div class="fv">' + E(f.value) + '<div class="fn">' + E(f.note) + '</div></div></div>').join('');
 
     // 东方财富式「连板天梯」：按板级从高到低分层，每层列出该板个股卡片
@@ -1320,7 +1322,7 @@
       '</div>' +
 
       fundHtml +
-      prevLadderHtml +
+      (mailshot ? '' : prevLadderHtml) +
 
       '<div class="sec"><div class="sec-head"><h3>三、明日博弈焦点</h3><span class="src">依据：leader-game 涨停结构 + theme-lifecycle 阶段研判</span></div><div class="grid3">' + focus + '</div></div>' +
 

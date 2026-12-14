@@ -104,7 +104,8 @@ async function captureReview(opts) {
     await waitForHttp(port, 30000);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (fs.existsSync(out)) fs.unlinkSync(out);
-    const url = 'http://127.0.0.1:' + port + '/?tab=review';
+    // mailshot=1：邮件截图只展示当日实时数据，隐藏「昨日连板天梯」历史梯队块
+    const url = 'http://127.0.0.1:' + port + '/?tab=review&mailshot=1';
     const size = await runChrome(chrome, url, out, scale);
     return { path: out, size, scale };
   } finally {
