@@ -990,6 +990,11 @@
     const scopeIsConcept = S.ladderRoleScope === 'concept';
     const conceptMap = (ladderIsHistory && S.ladderData && S.ladderData.conceptMap)
       ? S.ladderData.conceptMap : (d.conceptMap || {});
+    // 当日涨停异动原因（同花顺 reason_type 原文 + 拆分多标签 + 涨停类型/板数/来源），与概念龙头分组同源；
+    // 历史回放取该日重算结果，实时取本次 dashboard 响应。
+    const ladderReasons = (ladderIsHistory && S.ladderData && S.ladderData.ladderReasons)
+      ? S.ladderData.ladderReasons : (d.ladderReasons || {});
+    const reasonByCode = ladderReasons.byCode || {};
     const conceptRole = new Map();
     if (scopeIsConcept) {
       const cGroups = new Map();
@@ -1053,6 +1058,36 @@
       const lineLabel = scopeIsConcept
         ? ((roleInfo && roleInfo.concept) || conceptNames[0] || '概念未覆盖')
         : (x.industry || '未分类');
+      /* 概念口径下改以「当日涨停异动原因」原文标签为准：一股可多个概念，直接拿单个东财成分概念
+         不一定准确、也可能不是当日炒的概念。这里把该股同花顺 reason_type 原文按 + 拆成多标签展示，
+         悬停可见原文 / 涨停类型 / 连板 / 来源 / 日期；当日无原因记录的个股才回退到成分概念名。 */
+      const rr = scopeIsConcept ? (reasonByCode[x.code] || null) : null;
+      const rrTags = (rr && Array.isArray(rr.tags)) ? rr.tags.filter(Boolean) : [];
+      const rrSrc = ladderReasons.source || '同花顺涨停异动原因';
+      const rrMeta = [ladderReasons.date, rr && rr.limitUpType, rr && rr.highDays, rrSrc]
+        .filter(Boolean).map(v => String(v).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'));
+      const rrTip = rr
+        ? '今日涨停异动原因：' + (rr.reason || rrTags.join('+')) +
+          '\n' + rrMeta.join(' · ') +
+          '\n口径：同花顺涨停池 reason_type 原文（多标签按 + / 、 拆分），非公司公告原文，也不等于概念板块成分归属'
+        : '当日无同花顺涨停异动原因记录，概念行回退为东方财富概念板块成分兜底口径';
+      // 多标签行：标签间用 + 连接（与截图「今日涨停异动原因」同款），可换行，窄卡片不截断
+      const reasonHtml = scopeIsConcept
+        ? (rrTags.length
+            ? '<div class="em-stock-reason" title="' + E(rrTip) + '">' +
+                '<span class="em-reason-cap">异动原因</span>' +
+                rrTags.map(t => '<span class="em-reason-tag">' + E(t) + '</span>')
+                  .join('<i class="em-reason-plus">+</i>') +
+              '</div>'
+            : '<div class="em-stock-reason is-fallback" title="' + E(rrTip) + '">' +
+                '<span class="em-reason-cap">概念成分</span><span class="em-reason-tag">' + E(lineLabel) + '</span></div>')
+        : '';
+      // 概念行仅保留概念龙头地位角标 + 涨停类型/连板/来源小字，不再用单个概念名冒充当日炒作概念
+      const rrMetaShort = rr ? [rr.limitUpType, rr.highDays].filter(Boolean).join(' · ') : '';
+      const indHtml = scopeIsConcept
+        ? (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : '') +
+          (rrMetaShort ? '<span class="em-reason-meta" title="' + E(rrTip) + '">' + E(rrMetaShort) + '</span>' : '')
+        : (E(lineLabel) + (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : ''));
       // 历史回放的晋级率用服务端「截至该日」重算的统计，避免套用今日实时统计造成数字对不上
       const edgeStatsForDay = ladderIsHistory ? (S.ladderData.edgeStats || null) : null;
       /* 第 2 步：仅当开关开启且样本外确认报告可用时，过滤掉「训练段好看、验证段不达标」的组合；
@@ -1161,9 +1196,10 @@
           });
         cardCls += ' bs-provisional';
       }
-      const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 东方财富概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
+      const ttl = x.name + '(' + x.code + ') · ' + (scopeIsConcept ? (rr && rr.reason ? rr.reason : lineLabel) : lineLabel) + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺当日涨停异动原因原文标签优先，仅当日无原因记录的个股用东财概念成分兜底；历史回放取该日原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
+        (rr ? '\n今日涨停异动原因：' + (rr.reason || rrTags.join('+')) + '（' + rrMeta.join(' · ') + '）' : '') +
         (isKw ? '\n梯队地位：卡位股（' + (lr.roleReason || '') + '；按当日全场最高板下一档判定，与「明日龙头」同源）' : '') +
-        (scopeIsConcept && conceptNames.length ? '\n概念归属：' + conceptNames.join('、') : '') +
+        (scopeIsConcept && conceptNames.length ? '\n' + (rr ? '概念分组（当日涨停原因标签，一股可属多概念）' : '概念归属（东财成分兜底）') + '：' + conceptNames.join('、') : '') +
         (nr ? '\n次日实际（' + String(nr.nextDate || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') + '）：' + nr.label +
           '（' + nr.prevBoards + '板 → ' + (nr.nextBoards === null ? '未涨停' : nr.nextBoards + '板') + '）' +
           (nr.klinePct === null || nr.klinePct === undefined ? '' : '，真实日K ' + nr.klinePct + '%') +
@@ -1190,8 +1226,8 @@
       return '<div class="' + cardCls + (sevTag ? ' em-sev-card' : '') + (promotedCorner ? ' em-promoted-card' : '') + '"' + corner + style + ' title="' + E(ttl) + '">' +
         (sevTag ? '<div class="em-severe-row">' + sevTag + '</div>' : '') +
         '<div class="em-stock-head"><b>' + sn(x.code, x.name) + '</b><span class="em-code">' + E(x.code) + '</span></div>' +
-        '<div class="em-stock-ind">' + E(lineLabel) +
-        (sr.role ? '<span class="em-role ' + roleCls(sr.role) + '">' + E(sr.role) + '</span>' : '') + '</div>' +
+        reasonHtml +
+        '<div class="em-stock-ind">' + indHtml + '</div>' +
         '<div class="em-stock-meta"><span>首封 ' + E(x.firstSeal || '—') + '</span>' +
         '<span class="' + clsPct + '">封 ' + N(seal) + '%</span></div>' +
         '<div class="em-stock-meta"><span class="' + sealCls + '">' + (br === 0 ? '零炸板' : '炸板 ' + br + ' 次') + '</span>' +
@@ -1493,7 +1529,7 @@
           '<div class="note-box">空间板：' + space + '<br>梯队判读：' + E(ov.gap ? '存在断层，按 leader-game 框架属退潮前置信号，需次日 2/3 板补齐确认。' : '梯队连续无断层，情绪延续性优于断层结构。') +
           '<br>地位口径（非投资建议）：当前 <b>' + (scopeIsConcept ? '概念龙头' : '行业龙头') + '</b>。' +
           (scopeIsConcept
-            ? '按同花顺当日涨停原因标签优先、东方财富概念成分补充分组（一股可属多概念），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；无标签覆盖的个股标为「概念未覆盖」，不参与概念龙头判定。历史回放优先取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
+            ? '以<b>同花顺当日涨停异动原因原文标签</b>为准（reason_type 按 + / 、 拆分，一股可属多概念，卡片「异动原因」行展示完整多标签），<b style="color:var(--purple)">概念龙一 / 龙二 / 龙三</b>按连板高度→封单比→首封时间→累计涨停数机械排名，排名规则与上方「概念主线」卡片相同；仅<b>当日无涨停原因记录</b>的个股才用东方财富概念板块成分兜底并标注「概念成分」，无标签覆盖的标为「概念未覆盖」，不参与概念龙头判定。<b>不直接拿个股概念成分冒充当日炒作概念</b>——个股概念可能有多个，也不一定是当日炒的那个；悬停卡片可看原因原文、涨停类型、连板、来源与日期。历史回放取该日涨停原因，若该日原因不可用则退化为当前成分口径并如实标注。'
             : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
           '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构信息，不含次日结果 / 概率，也不参与评分。不单独成标签，<b>并入顶部角标</b>显示为「★ 卡位股+一致加速 晋级率」这类组合形式（与历史优势组合角标同形；同一张卡片只显示一个角标，不叠加）。' +
           '<br><b>角标颜色</b>：历史优势组合角标与分歧 / 一致角标统一贴左上、共用一套<b>按晋级率分档</b>的色板（红 ≥45% / 紫 ≥35% / 蓝 ≥30%，无样本取最低档），并同样染整卡边框底色；颜色只反映晋级率高低，不随分歧类型或名单滚动跳色。历史回放用截至该日重算的短窗口统计，不用今日实时数字；<b>日期选回当日会自动退出历史回放</b>、恢复实时统计口径（实时统计每 10 分钟重算一次，数字仍可能小幅变化）。' +

@@ -487,6 +487,14 @@ ul.tight li{margin-bottom:2px}
 .em-role.concept.lead{background:#ede9fe;color:#6d28d9;border-color:#ddd6fe}
 .em-role.concept.core{background:#fff7ed;color:#c2410c;border-color:#fed7aa}
 .em-role.concept.solo{background:#f5f3ff;color:#7c3aed;border-color:#ede9fe}
+/* 概念口径：当日涨停异动原因多标签（同花顺 reason_type 原文按 + 拆分，一股可多概念） */
+.em-stock-reason{display:flex;flex-wrap:wrap;align-items:center;gap:3px 4px;margin:4px 0 2px;line-height:1.45;cursor:help}
+.em-reason-cap{flex:none;font-size:9px;font-weight:700;color:var(--purple);background:var(--purple-bg);border:1px solid #e6d9f6;border-radius:3px;padding:0 4px;letter-spacing:.2px}
+.em-reason-tag{font-size:10.5px;font-weight:700;color:var(--up);word-break:break-all}
+.em-reason-plus{font-style:normal;font-size:10px;font-weight:700;color:var(--muted);line-height:1}
+.em-stock-reason.is-fallback .em-reason-cap{color:var(--muted);background:#f0f3f7;border-color:var(--line)}
+.em-stock-reason.is-fallback .em-reason-tag{color:var(--ink2);font-weight:600}
+.em-reason-meta{font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help}
 .em-stock-meta{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;color:var(--ink2);line-height:1.7}
 
 /* ── 天梯 tab 切换（连板 / 跌停） ── */
