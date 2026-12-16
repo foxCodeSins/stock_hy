@@ -209,7 +209,7 @@
     ddxSamples: { key: '', rows: [], offset: 0, total: null, loading: false, done: false, error: '' },
     bt: null, btLoading: false, btError: null, btOpen: false,
     btDate: 'all', btWindow: 5, btMethodOpen: false,
-    lhb: { data: null, loading: false, error: '', at: 0, expanded: new Set(), opts: { date: '', stock: '', seat: '', sort: 'net', dir: 'desc', seatSort: 'net', seatDir: 'desc' } },
+    lhb: { data: null, loading: false, error: '', at: 0, expanded: new Set(), view: 'list', seatPick: null, listSnapshot: null, pendingScroll: null, opts: { date: '', stock: '', seat: '', sort: 'net', dir: 'desc', seatSort: 'net', seatDir: 'desc' } },
     dg: null, dgLoading: false, dgError: null, dgAt: 0, dgSelected: null, dgFilters: '',
     dgMethodOpen: false, dgValidationOpen: false,
     dgHist: null, dgHistDate: null, dgHistOpen: false, dgHistLoading: false, dgHistError: null,
@@ -312,6 +312,7 @@
       if (e.key === 'Escape') {
         if ($('mailCfgMask') && $('mailCfgMask').style.display !== 'none') closeMailCfg();
         else if ($('moduleCfgMask').style.display !== 'none') closeModuleCfg();
+        else if (S.tab === 'lhb' && S.lhb.view === 'seat') lhbSeatCancel();
         else if (S.chart.open) closeStockChart();
         return;
       }
@@ -627,6 +628,11 @@
     if (MODULE_IDS.indexOf(t) < 0 || S.visibleModules.indexOf(t) < 0) return;
     // 切模块时清掉遗留的背景滚动锁；非停靠的全屏弹窗随切换关闭，避免旧状态把新模块锁死
     if (S.chart && S.chart.open && !S.chart.docked) closeStockChart();
+    // 离开龙虎榜时丢弃未确认的席位详情选择，避免下次回来残留「已选中」状态
+    if (t !== 'lhb' && S.tab === 'lhb' && S.lhb && S.lhb.view === 'seat') {
+      S.lhb.view = 'list'; S.lhb.seatPick = null; S.lhb.listSnapshot = null;
+      renderLhb();
+    }
     syncBodyScrollLock();
     S.tab = t;
     [...$('tabs').children].forEach(c => c.classList.toggle('active', c.dataset.tab === t));
@@ -4947,6 +4953,139 @@
       if (el) el.value = S.lhb.opts[k] || '';
     });
   }
+  /* 席位详情：进入 → 选择 → 确认 → 返回；返回分「应用」与「取消」两条路径，状态全部来自进入前的快照 */
+  function lhbScrollSnapshot() {
+    const pane = $('pane-lhb');
+    if (!pane) return null;
+    const top = sel => { const el = pane.querySelector(sel); return el ? el.scrollTop : 0; };
+    return { pageY: window.scrollY || window.pageYOffset || 0, stockScroll: top('.lhb-stock-wrap'), seatScroll: top('.lhb-seat-wrap') };
+  }
+  function lhbRestoreScroll(snap) {
+    if (!snap) return;
+    const pane = $('pane-lhb');
+    if (!pane) return;
+    const set = (sel, v) => { const el = pane.querySelector(sel); if (el) el.scrollTop = Number(v) || 0; };
+    set('.lhb-stock-wrap', snap.stockScroll);
+    set('.lhb-seat-wrap', snap.seatScroll);
+    if (Number.isFinite(Number(snap.pageY))) window.scrollTo(0, Number(snap.pageY));
+  }
+  function lhbStockName(code, j) {
+    const x = ((j && j.list) || []).find(v => v.code === code);
+    return x ? x.name : code;
+  }
+  function lhbSeatStats(name, code) {
+    const j = S.lhb.data;
+    if (!j) return null;
+    const hot = (j.hotSeats || []).find(s => (code && s.code === code) || s.name === name);
+    if (hot) return hot;
+    let buy = 0, sell = 0, net = 0, winSum = 0, winN = 0, times = 0;
+    const stocks = [];
+    (j.list || []).forEach(x => {
+      [...(x.buySeats || []), ...(x.sellSeats || [])].forEach(s => {
+        if (!((code && s.deptCode === code) || s.dept === name)) return;
+        buy += s.buy || 0; sell += s.sell || 0; net += s.net || 0;
+        const hit = stocks.find(v => v.code === x.code);
+        if (hit) { hit.buy += s.buy || 0; hit.sell += s.sell || 0; hit.net += s.net || 0; }
+        else stocks.push({ code: x.code, name: x.name, buy: s.buy || 0, sell: s.sell || 0, net: s.net || 0 });
+        if (s.win3d !== null && s.win3d !== undefined) { winSum += s.win3d; winN++; }
+        times += s.times3d || 0;
+      });
+    });
+    return {
+      code: code || name, name, buy, sell, net, stockCount: stocks.length,
+      appear: stocks.length ? 1 : 0, win3d: winN ? winSum / winN : null, times3d: times || null, stocks
+    };
+  }
+  function lhbEnterSeatDetail(name, code, source) {
+    const st = S.lhb;
+    if (!name || st.loading || st.view === 'seat' || !st.data) return; // 重复点击同一席位：不叠加状态、不重复渲染
+    if (st.seatPick && st.seatPick.name === name && st.seatPick.code === code) return;
+    st.listSnapshot = { opts: Object.assign({}, st.opts), expanded: [...st.expanded], scroll: lhbScrollSnapshot() };
+    st.view = 'seat';
+    st.seatPick = { name, code: code || '', source: source || 'detail', stock: '', confirmed: false, closing: false };
+    st.pendingScroll = null;
+    renderLhb();
+    window.scrollTo(0, 0);
+  }
+  function lhbSeatPick(code) {
+    const p = S.lhb.seatPick;
+    if (!p || p.confirmed || p.closing) return; // 确认后锁定选择，改动需先取消返回
+    const next = String(code || '');
+    if (p.stock === next) return;
+    const y = window.scrollY;
+    p.stock = next;
+    renderLhb();
+    window.scrollTo(0, y);
+  }
+  function lhbSeatConfirm() {
+    const p = S.lhb.seatPick;
+    if (!p || p.confirmed || p.closing) return; // 重复点确认不产生第二次状态跳转
+    p.confirmed = true;
+    renderLhb();
+  }
+  function lhbSeatBack() {
+    const st = S.lhb, p = st.seatPick;
+    if (!p || p.closing || st.view !== 'seat') return;
+    p.closing = true;
+    const snap = st.listSnapshot;
+    if (snap) { st.opts = Object.assign({}, snap.opts); st.expanded = new Set(snap.expanded || []); }
+    const apply = !!p.confirmed; // 未确认直接返回 = 取消，不写入任何筛选
+    let changed = false;
+    if (apply) {
+      if (st.opts.seat !== p.name) { st.opts.seat = p.name; changed = true; }
+      const stock = p.stock || '';
+      if (st.opts.stock !== stock) { st.opts.stock = stock; changed = true; }
+    }
+    st.view = 'list'; st.seatPick = null; st.listSnapshot = null;
+    renderLhb();
+    if (snap) lhbRestoreScroll(snap.scroll);
+    if (changed) { st.pendingScroll = snap && snap.scroll ? snap.scroll : null; loadLhb(false); }
+  }
+  function lhbSeatCancel() {
+    const st = S.lhb, p = st.seatPick;
+    if (!p || p.closing || st.view !== 'seat') return;
+    p.closing = true;
+    const snap = st.listSnapshot;
+    if (snap) { st.opts = Object.assign({}, snap.opts); st.expanded = new Set(snap.expanded || []); }
+    st.view = 'list'; st.seatPick = null; st.listSnapshot = null;
+    renderLhb();
+    if (snap) lhbRestoreScroll(snap.scroll);
+  }
+  function lhbSeatDetailHtml() {
+    const st = S.lhb, p = st.seatPick;
+    if (!p) return '';
+    const s = lhbSeatStats(p.name, p.code) || { name: p.name, buy: null, sell: null, net: null, stockCount: 0, win3d: null, stocks: [] };
+    const stocks = s.stocks || [];
+    const options = [{ code: '', title: '仅按席位筛选（不限股票）', sub: '应用后列出该席位当日全部上榜股票' }].concat(
+      stocks.map(v => ({ code: v.code, title: v.code + ' ' + lhbStockName(v.code, st.data), sub: '买入 ' + YI(v.buy) + ' · 卖出 ' + YI(v.sell) + ' · 净买 ' + YI(v.net) }))
+    );
+    const locked = !!p.confirmed;
+    const pickHtml = options.map(o => {
+      const chosen = (p.stock || '') === o.code;
+      return '<div class="lhb-pick' + (chosen ? ' picked' : '') + (locked ? ' locked' : '') + '"' +
+        (locked ? '' : ' data-lhb-act="seatPick" data-lhb-stock="' + E(o.code) + '"') + '>' +
+        '<i class="lhb-radio">' + (chosen ? '✓' : '') + '</i><span><b>' + E(o.title) + '</b><em class="small muted">' + E(o.sub) + '</em></span></div>';
+    }).join('');
+    const stats = [
+      ['买入', YI(s.buy), '席位当日买入'], ['卖出', YI(s.sell), '席位当日卖出'],
+      ['净买入', lhbNet(s.net), '买入 - 卖出'], ['涉及股票', String(s.stockCount || 0) + ' 只', '当日已披露'],
+      ['近3日胜率', s.win3d === null || s.win3d === undefined ? '—' : N(s.win3d, 1) + '%', '东财席位统计']
+    ];
+    return '<div class="card pad lhb-detail">' +
+      '<div class="lhb-detail-head"><button class="btn" data-lhb-act="seatBack">← 返回席位列表</button>' +
+      '<div><h3>席位详情 · ' + E(p.name) + '</h3>' +
+      '<div class="small muted">来源：' + (p.source === 'hot' ? '热门营业部排行' : '个股买卖席位明细') + ' · ' + E(fmtDate(st.data && st.data.meta && st.data.meta.date)) + '</div></div></div>' +
+      '<div class="lhb-summary" style="margin-top:12px">' + stats.map(x =>
+        '<div class="lhb-kpi"><span class="lbl">' + x[0] + '</span><b class="big num">' + x[1] + '</b><span class="small muted">' + x[2] + '</span></div>').join('') + '</div>' +
+      '<div class="lhb-detail-hint">选择要联动筛选的股票（可选），或直接确认仅按席位筛选。确认后需点击「返回席位列表」才会应用；未确认直接返回 / 取消不会改变原筛选、排序与展开状态。</div>' +
+      '<div class="lhb-pick-list">' + pickHtml + '</div>' +
+      (locked ? '<div class="lhb-confirmed">已确认：' + E(p.name) + (p.stock ? ' · ' + E(p.stock) : ' · 不限股票') + '。点击「返回席位列表」应用筛选，或「取消返回」放弃。</div>' : '') +
+      '<div class="lhb-detail-actions">' +
+      '<button class="btn btn-primary" data-lhb-act="seatConfirm"' + (locked ? ' disabled' : '') + '>' + (locked ? '已确认' : '确认选择') + '</button>' +
+      '<button class="btn" data-lhb-act="seatCancel">取消返回</button>' +
+      '<button class="btn" data-lhb-act="seatBack">' + (locked ? '返回席位列表（应用筛选）' : '返回席位列表（不应用）') + '</button>' +
+      '</div></div>';
+  }
   async function loadLhb(force) {
     const st = S.lhb;
     if (st.loading) return;
@@ -4959,12 +5098,15 @@
       st.data = j;
       st.at = Date.now();
       if (!st.opts.date && j.meta && j.meta.date) st.opts.date = String(j.meta.date).replace(/\D/g, '').slice(0, 8);
-      st.expanded.clear();
+      // 保留仍在新结果里的展开行，避免刷新后状态丢失或残留已不在榜的股票
+      const visible = new Set((j.list || []).map(x => x.code));
+      st.expanded = new Set([...st.expanded].filter(c => visible.has(c)));
     } catch (e) {
       st.error = String(e && e.message || e);
     } finally {
       st.loading = false;
       renderLhb();
+      if (st.pendingScroll) { lhbRestoreScroll(st.pendingScroll); st.pendingScroll = null; }
     }
   }
   function bindLhbEvents() {
@@ -4973,6 +5115,11 @@
       const act = e.target.closest('[data-lhb-act]');
       if (act) {
         const a = act.dataset.lhbAct;
+        if (a === 'seatBack') { lhbSeatBack(); return; }
+        if (a === 'seatCancel') { lhbSeatCancel(); return; }
+        if (a === 'seatConfirm') { lhbSeatConfirm(); return; }
+        if (a === 'seatPick') { lhbSeatPick(act.dataset.lhbStock || ''); return; }
+        if (S.lhb.view === 'seat') return; // 详情态下屏蔽列表查询动作，避免状态漂移
         if (a === 'query') { syncLhbInputs(); loadLhb(false); }
         else if (a === 'reset') { S.lhb.opts = Object.assign({}, LHB_DEFAULT_OPTS); syncLhbInputs(); loadLhb(false); }
         else if (a === 'retry') loadLhb(true);
@@ -4987,9 +5134,11 @@
       }
       const seatEl = e.target.closest('[data-lhb-seat]');
       if (seatEl) {
-        S.lhb.opts.seat = seatEl.dataset.lhbSeat;
-        syncLhbInputs();
-        loadLhb(false);
+        lhbEnterSeatDetail(
+          seatEl.dataset.lhbSeat || '',
+          seatEl.dataset.lhbSeatCode || '',
+          seatEl.closest('.lhb-seat-wrap') ? 'hot' : 'detail'
+        );
         return;
       }
       const row = e.target.closest('[data-lhb-stock]');
@@ -5068,7 +5217,7 @@
     return '<div class="lhb-seat-block"><div class="lhb-seat-title">' + E(title) + '（' + seats.length + '）</div>' +
       '<div class="tbl-wrap"><table class="lhb-seat-tbl"><thead><tr><th class="left">营业部</th><th>买入</th><th>卖出</th><th>净买入</th><th>3日胜率</th></tr></thead><tbody>' +
       seats.map(s => '<tr' + (s.matched ? ' class="lhb-hit"' : '') + '><td class="left">' +
-        '<span class="lhb-seat-name" data-lhb-seat="' + E(s.dept) + '" title="点击按该席位筛选">' + E(s.dept) + '</span></td>' +
+        '<span class="lhb-seat-name" data-lhb-seat="' + E(s.dept) + '" data-lhb-seat-code="' + E(s.deptCode || '') + '" title="点击查看席位详情">' + E(s.dept) + '</span></td>' +
         '<td class="num">' + YI(s.buy) + '</td><td class="num">' + YI(s.sell) + '</td><td class="num">' + lhbNet(s.net) + '</td>' +
         '<td class="num">' + (s.win3d === null ? '—' : N(s.win3d, 1) + '%') + '</td></tr>').join('') +
       '</tbody></table></div></div>';
@@ -5094,14 +5243,14 @@
         '<td class="num"><span class="mini-tag">买' + E(x.buySeats.length) + ' / 卖' + E(x.sellSeats.length) + '</span> <span class="muted">' + (open ? '收起' : '明细') + '</span></td></tr>';
       if (!open) return main;
       const detail = '<tr class="detail-row"><td colspan="8">' +
-        '<div class="small muted" style="margin-bottom:7px">席位明细来自交易所盘后披露的买入 / 卖出前五名；点击营业部名称可按席位筛选。' +
+        '<div class="small muted" style="margin-bottom:7px">席位明细来自交易所盘后披露的买入 / 卖出前五名；点击营业部名称可查看席位详情并确认是否筛选。' +
         (x.turnover !== null ? ' 当日换手 ' + N(x.turnover, 2) + '%' : '') + '</div>' +
         lhbSeatBlock('买入席位', x.buySeats) + lhbSeatBlock('卖出席位', x.sellSeats) + '</td></tr>';
       return main + detail;
     }).join('');
     return '<div class="card pad"><div class="sm-block-head"><h4>上榜股票 · 买卖金额与席位明细</h4>' +
       '<span class="small muted">共 ' + E(j.summary.stockCount) + ' 只，展示 ' + E(j.list.length) + ' 只 · 点击表头排序 / 点击股票展开席位</span></div>' +
-      '<div class="tbl-wrap"><table><thead>' + heads + '</thead><tbody>' + body + '</tbody></table></div></div>';
+      '<div class="tbl-wrap lhb-stock-wrap"><table><thead>' + heads + '</thead><tbody>' + body + '</tbody></table></div></div>';
   }
   function lhbSeatHtml(j) {
     const o = S.lhb.opts;
@@ -5110,13 +5259,13 @@
       lhbSortHead('净买入', 'net', o.seatSort, o.seatDir, 'seatSort') + lhbSortHead('股票', 'stockCount', o.seatSort, o.seatDir, 'seatSort') +
       lhbSortHead('3日胜率', 'win3d', o.seatSort, o.seatDir, 'seatSort') + '</tr>';
     const body = j.hotSeats.map((s, i) => '<tr><td class="left num">' + (i + 1) + '</td>' +
-      '<td class="left"><span class="lhb-seat-name" data-lhb-seat="' + E(s.name) + '" title="点击按该席位筛选">' + E(s.name) + '</span>' +
+      '<td class="left"><span class="lhb-seat-name" data-lhb-seat="' + E(s.name) + '" data-lhb-seat-code="' + E(s.code || '') + '" title="点击查看席位详情">' + E(s.name) + '</span>' +
       '<div class="small muted">' + E(s.stockCount) + ' 只上榜 · ' + (s.appear >= 2 ? '买/卖榜均在' : (s.appear ? '单边上榜' : '—')) +
       (s.stocks && s.stocks.length ? ' · ' + E(s.stocks.map(v => v.code + ' ' + (v.net >= 0 ? '+' : '') + YI(v.net)).join('；')) : '') + '</div></td>' +
       '<td class="num">' + YI(s.buy) + '</td><td class="num">' + YI(s.sell) + '</td><td class="num">' + lhbNet(s.net) + '</td>' +
       '<td class="num">' + E(s.stockCount) + '</td><td class="num">' + (s.win3d === null ? '—' : N(s.win3d, 1) + '%') + '</td></tr>').join('');
     return '<div class="card pad"><div class="sm-block-head"><h4>热门营业部排行</h4>' +
-      '<span class="small muted">当日上榜席位汇总 · 点击表头排序 / 点击名称筛选</span></div>' +
+      '<span class="small muted">当日上榜席位汇总 · 点击表头排序 / 点击名称查看详情与确认筛选</span></div>' +
       '<div class="tbl-wrap lhb-seat-wrap"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
       '<div class="small muted" style="margin-top:8px">席位汇总仅覆盖当日已披露的上榜股票，不代表该营业部全市场成交；同一席位买入榜与卖出榜已按席位代码去重合并。</div></div>';
   }
@@ -5124,6 +5273,7 @@
     const pane = $('pane-lhb');
     if (!pane) return;
     const st = S.lhb, j = st.data;
+    if (st.view === 'seat') { pane.innerHTML = lhbSeatDetailHtml(); return; }
     let html = lhbControlsHtml();
     const state = lhbStateHtml();
     if (state) html += '<div style="margin-top:12px">' + state + '</div>';
