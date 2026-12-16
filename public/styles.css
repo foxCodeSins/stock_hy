@@ -1259,6 +1259,10 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .fpp-rank b{display:block;font-size:20px;line-height:1.15;font-weight:800}
 .fpp-id{flex:1 1 260px;min-width:0}
 .fpp-name{font-size:14.5px;font-weight:700;color:var(--ink);display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fpp-name[data-stock-code]{cursor:pointer;transition:.12s;width:fit-content}
+.fpp-name[data-stock-code]:hover{color:var(--blue2)}
+.fpp-name[data-stock-code]:hover .fpp-code{color:var(--blue2)}
+.fpp-name[data-stock-code]:hover{text-decoration:underline;text-decoration-color:rgba(47,111,208,.45);text-underline-offset:3px}
 .fpp-code{font-size:11px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
 .fpp-lines{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
 .fpp-ml{display:inline-flex;align-items:center;gap:5px;border-radius:5px;padding:2px 7px;font-size:10.5px;font-weight:700;cursor:help;white-space:nowrap}

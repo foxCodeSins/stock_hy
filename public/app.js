@@ -899,7 +899,7 @@
       return '<div class="fpp-card card">' +
         '<div class="fpp-head">' +
           '<div class="fpp-rank" title="晋级排序：按综合分降序">第 <b>' + E(x.rank) + '</b> 名</div>' +
-          '<div class="fpp-id"><div class="fpp-name">' + E(x.name) + '<span class="fpp-code">' + E(x.code) + '</span></div>' +
+          '<div class="fpp-id"><div class="fpp-name" data-stock-code="' + E(x.code) + '" title="点击查看分时 / 日K / 周K / 筹码分布">' + boardBadge(x.code) + E(x.name) + '<span class="fpp-code">' + E(x.code) + '</span></div>' +
             '<div class="fpp-lines">' + (lines || '<span class="fpp-extra">未归属当日主线</span>') + extras + '</div>' +
             '<div class="fpp-ind">行业：' + E(x.industry) + (x.cumLabel ? ' · <b>' + E(x.cumLabel) + '</b> 反包票' : '') + '</div></div>' +
           '<div class="fpp-score"><div class="fpp-score-big">' + N(x.score, 1) + '<em>/100</em></div>' +
