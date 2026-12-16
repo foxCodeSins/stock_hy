@@ -5,6 +5,7 @@ data/
 .dg-check/
 scripts/
 dash.json
+.tmp_*.json
 
 # 自动化本地运行状态
 .workbuddy/memory/automations/
