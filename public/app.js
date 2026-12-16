@@ -849,8 +849,11 @@
     // 「已标注」是服务端 bsMeta 数据挂载数（不等于可见角标数）；口径未定稿只数由 caliberCounts 得出，避免「标记 32 只」被误读成 32 个角标
     const bsProCnt = (bsMeta && bsMeta.caliberCounts)
       ? (Number(bsMeta.caliberCounts.fallback) || 0) + (Number(bsMeta.caliberCounts.intraday) || 0) : 0;
-    const bsProHint = bsProCnt === (bsMeta && bsMeta.marked) && bsProCnt
-      ? '（口径未定稿）' : (bsProCnt ? '（' + bsProCnt + ' 只未定稿）' : '');
+    // 全池口径一致时「未定稿」只在状态栏声明一次，不再逐卡刷屏（逐卡贴同样的字只会把角标撑长、挤到相邻卡片）；
+    // 只有一屏里同时存在收盘定稿与未定稿两种口径时，才需要逐卡贴标区分。
+    const bsAllPro = !!(bsProCnt && bsProCnt === (bsMeta && bsMeta.marked));
+    const bsMixed = !!(bsProCnt && !bsAllPro);
+    const bsProHint = bsAllPro ? '（全池口径未定稿）' : (bsMixed ? '（' + bsProCnt + ' 只口径未定稿）' : '');
     const bsStateText = bsOn
       ? '已开启 · ' + bsSrcText + (bsMeta.marked ? ' · 已标注 ' + bsMeta.marked + ' 只' : '') + bsProHint
       : '已关闭 · 旧版口径' + (S.bleedStop === null ? '（跟随服务端）' : '');
@@ -1048,7 +1051,9 @@
       }
       /* 止血 v2「禁止静默回退」全池收口：口径未定稿（收盘封单源未覆盖，回退东财实时值）时，
          同一份数据不该在 edge 组合角标 / seed 首板角标 / 类型角标之间呈现不同口径。
-         ① 角标文字统一追加「·未定稿」；② 角标与整卡染色统一取色板最低档蓝（消除「红色既是晋级率≥45% 又是首板 seed 档」的双义）；
+         ① 角标与整卡染色统一取色板最低档蓝（消除「红色既是晋级率≥45% 又是首板 seed 档」的双义）；
+         ② 全池口径一致时「·未定稿」由状态栏统一声明一次（逐卡贴同样的字没有信息量，还会把角标撑长压到相邻卡片）；
+            仅当一屏内混有收盘定稿与未定稿两种口径时，才给未定稿角标追加「·未定稿」作区分；
          ③ 悬停提示补封单口径。收盘定稿（caliber=close）后自动恢复各自色板，不改动任何判定 / 统计口径。 */
       const bsPro = !!(window.BleedStopUI && window.BleedStopUI.enabled(S.data) && x.bsMeta && x.bsMeta.provisional);
       const bsm = x.bsMeta || null;
@@ -1058,7 +1063,10 @@
           ';--dtc:' + t0.color + ';--dtcbg:' + t0.bg + ';';
         style = style ? style.replace(/"$/, ';' + pv + '"') : ' style="' + pv + '"';
         corner = corner.replace(/(data-(?:edge|seed|dtype)-corner=")([^"]*)(")/g,
-          (mm, a, txt, c) => txt.indexOf('·未定稿') >= 0 ? mm : a + txt + ' ·未定稿' + c);
+          (mm, a, txt, c) => {
+            const clean = txt.replace(/\s*·未定稿/g, '');
+            return a + (bsMixed ? clean + ' ·未定稿' : clean) + c;
+          });
         cardCls += ' bs-provisional';
       }
       const ttl = x.name + '(' + x.code + ') · ' + lineLabel + '\n地位口径：' + (scopeIsConcept ? '概念（同花顺涨停原因优先 + 东方财富概念成分补充；历史回放优先取当日涨停原因）' : '行业（东财涨停池行业归属）') + '\n' + (scopeIsConcept ? '概念地位' : '板块地位') + '：' + sr.role + '（' + sr.reason + '）' +
@@ -1369,7 +1377,9 @@
       '<button type="button" id="bsSwitch" class="ld-tab bs-switch ' + (bsOn ? 'is-on' : 'is-off') + '"' +
       ' title="点击切换止血 v2 模块：开启后按完整涨停池、样本外确认与显式封单口径重算天梯角标；关闭则逐字回退旧版。选择会记住，并随主看板请求下发">' +
       '<span class="bs-dot"></span>止血 v2 <b>' + (bsOn ? '开' : '关') + '</b></button>' +
-      '<span class="bs-state" id="bsState" title="服务端本次响应的实际生效状态与来源">' + E(bsStateText) + '</span>' +
+      '<span class="bs-state" id="bsState" title="' + E(bsAllPro
+        ? '全池口径未定稿：今日收盘封单额源（StockAPI）未覆盖，回退东财实时值；状态栏统一声明一次，角标只取最低档蓝色'
+        : '服务端本次响应的实际生效状态与来源') + '">' + E(bsStateText) + '</span>' +
       '</div>' +
       '</div></div>' +
       (ladderIsHistory && S.ladderDate !== m.poolDate ? '<div class="note-box" style="margin:0 0 8px">历史回放：' +
@@ -1395,7 +1405,7 @@
             : '<b class="up">板块龙头</b>=同行业连板最高且封单最强；<b style="color:var(--warn)">反包核心 / 题材龙 / 封单核心</b>=累计板最高 / 连板最高 / 封单最强但不同时满足龙头条件；板块跟风=连板低于行业最高；独苗=行业仅 1 只涨停。') +
           '<br><b>卡位股</b>：与「明日龙头」同一地位口径，按当日涨停池全场最高板（空间板）下一档机械判定，最高板需 ≥3 板；只是当日梯队结构信息，不含次日结果 / 概率，也不参与评分。不单独成标签，<b>并入顶部角标</b>显示为「★ 卡位股+一致加速 晋级率」这类组合形式（与历史优势组合角标同形；同一张卡片只显示一个角标，不叠加）。' +
           '<br><b>角标颜色</b>：历史优势组合角标与分歧 / 一致角标统一贴左上、共用一套<b>按晋级率分档</b>的色板（红 ≥45% / 紫 ≥35% / 蓝 ≥30%，无样本取最低档），并同样染整卡边框底色；颜色只反映晋级率高低，不随分歧类型或名单滚动跳色。历史回放用截至该日重算的统计，不用今日实时数字。' +
-          '<br><b>口径未定稿</b>：开启止血 v2 且收盘封单源未覆盖（回退东财实时值）时，所有角标统一追加「·未定稿」并取色板最低档蓝色，不再用未定稿数据染红 / 紫；悬停可查封单来源与口径时点，收盘定稿后原色板自动恢复。一屏内数字来自不同统计口径：组合角标＝历史优势组合晋级率、★ 晋级＝首板种子回测分档概率、类型角标＝当日分歧 / 一致类型全体样本、N天M板 标签＝反包晋级率，彼此不可横向比较。' +
+          '<br><b>口径未定稿</b>：开启止血 v2 且收盘封单源未覆盖（回退东财实时值）时，全池口径一致，由上方状态栏<b>统一声明一次「全池口径未定稿」</b>，角标不再逐个重复贴「·未定稿」（避免长角标挤出卡片），只统一取色板最低档蓝色，不再用未定稿数据染红 / 紫；仅当一屏内混有收盘定稿与未定稿两种口径时才给后者角标追加「·未定稿」区分。悬停可查封单来源与口径时点，收盘定稿后原色板自动恢复。一屏内数字来自不同统计口径：组合角标＝历史优势组合晋级率、★ 晋级＝首板种子回测分档概率、类型角标＝当日分歧 / 一致类型全体样本、N天M板 标签＝反包晋级率，彼此不可横向比较。' +
           '<br>每层按封单比降序、首封时间升序排列；封单比 ≥1% 标红、0.3%~1% 标橙、&lt;0.3% 标灰，炸板次数越多风险越高。<b class="cum-inline">N天M板</b>＝近 N 个交易日累计涨停 M 次、但连续连板不足的<b>反包 / 断板再板</b>票（东财 zttj 口径，与「明日龙头」板型标签同规则），天梯按其<b>连续连板数</b>分层，故此类票的累计高度需看该标签；纯连续连板票不显示。标签内百分比＝<b>同类反包票（按累计涨停次数分档）历史次日继续晋级的回测比例</b>，累计板数不同则概率不同；样本量与口径见悬停提示，仅作相对参考、非买入信号。数据：东方财富涨停池 + 腾讯证券实时快照。' +
           '</div>') +
       '</div></div>' +

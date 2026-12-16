@@ -434,18 +434,18 @@ ul.tight li{margin-bottom:2px}
 /* 晋级标记（★ 角标）统一贴在卡片左上角边框：与右下角「N天M板」对角分居，且不与股票名重叠 */
 .em-stock.dg-edge{position:relative;border:1.5px solid var(--edge);background:var(--edge-bg);padding-top:18px}
 .em-stock.dg-edge:hover{border-color:var(--edge);box-shadow:0 2px 10px rgba(20,40,70,.12)}
-.em-stock.dg-edge::after{content:attr(data-edge-corner);position:absolute;top:-1px;left:-1px;z-index:2;background:var(--edge);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap}
+.em-stock.dg-edge::after{content:attr(data-edge-corner);position:absolute;top:-1px;left:-1px;z-index:2;background:var(--edge);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap;max-width:calc(100% + 2px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
 /* 首板龙头种子：最近回测分档概率边框 + 左上角晋级角标 */
 .em-stock.fs-mark{--fs:#2f6fd0;--fs-bg:#eaf2fd;position:relative;border:1.5px solid var(--fs);background:var(--fs-bg);padding-top:18px}
 .em-stock.fs-mark.fs-seed{--fs:#d92b2b;--fs-bg:#fdecec}
 .em-stock.fs-mark.fs-watch{--fs:#2f6fd0;--fs-bg:#eaf2fd}
 .em-stock.fs-mark:hover{border-color:var(--fs);box-shadow:0 2px 10px rgba(20,40,70,.12)}
-.em-stock.fs-mark::after{content:attr(data-seed-corner);position:absolute;top:-1px;left:-1px;z-index:2;background:var(--fs);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap}
+.em-stock.fs-mark::after{content:attr(data-seed-corner);position:absolute;top:-1px;left:-1px;z-index:2;background:var(--fs);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap;max-width:calc(100% + 2px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
 /* 连板天梯 2 板+ 「分歧 / 一致」晋级率角标（::before）：与左上组合角标统一贴左上、同一色板（按晋级率分档），
    并同样染整卡边框与底色，避免名单滚动时角标左右跳位、颜色在两套色板之间跳变。 */
 .em-stock[data-dtype-corner]{position:relative;border:1.5px solid var(--dtc,#2f6fd0);background:var(--dtcbg,#eaf2fd);padding-top:18px}
 .em-stock[data-dtype-corner]:hover{border-color:var(--dtc,#2f6fd0);box-shadow:0 2px 10px rgba(20,40,70,.12)}
-.em-stock[data-dtype-corner]::before{content:attr(data-dtype-corner);position:absolute;top:-1px;left:-1px;z-index:3;background:var(--dtc,#2f6fd0);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap;cursor:help}
+.em-stock[data-dtype-corner]::before{content:attr(data-dtype-corner);position:absolute;top:-1px;left:-1px;z-index:3;background:var(--dtc,#2f6fd0);color:#fff;border-radius:7px 0 7px 0;padding:2px 6px;font-size:9px;font-weight:700;line-height:1.4;letter-spacing:.1px;white-space:nowrap;cursor:help;max-width:calc(100% + 2px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
 .fs-legend{margin-top:8px}
 .fs-legend-grid{display:grid;grid-template-columns:1fr;gap:5px}
 .fs-legend-item{--fs:#2f6fd0;--fs-bg:#eaf2fd;display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid var(--fs);background:var(--fs-bg);border-radius:7px;padding:5px 8px;font-size:10.5px}
