@@ -677,7 +677,7 @@ async function buildPullback(query) {
 }
 
 /** 从涨停 / 炸板 / 跌停池提取个股当日封单快照（分时图用）；未入池返回 null
- *  涨停池封单额在收盘后优先取 StockAPI ceilingAmount（真实收盘封单额），盘中/异常时回退东财 fund；
+ *  涨停池封单额默认取东财 fund（盘后即当日最终快照）；设 STOCK_SEAL=1 才在收盘后优先取 StockAPI ceilingAmount；
  *  跌停池同样带 fund（封单额）、fbt（首次封跌停）、oc（撬板次数），此前漏读导致跌停股无封单额 */
 function stockSeal(pools, code) {
   const p = pools || {};

@@ -29,5 +29,6 @@
       { "name": "剥离 amtP + 良性分歧门槛 60", "params": { "amtPEnabled": false, "th": { "divergenceBenign": 60 } } }
     ]
   },
+  "_封单口径": "默认以东财涨停池 fund 为正式封单口径（盘后即当日最终快照，收盘定稿、不再标未定稿）。设环境变量 STOCK_SEAL=1 可切回「收盘后用 StockAPI ceilingAmount 覆盖」；该免费接口无 token 每日仅 10 次，打满时整日拿不到收盘封单额、止血模块会标未定稿。已知偏差：东财 fund 盘后可能因撤单缩水，与真实收盘封单额存在差异（见 lib/datasource.js 注释），切换前请知悉。",
   "_说明": "止血 v2 总开关。enabled=false 时所有 v2 代码路径不执行，系统逐字回退旧版。可分项关闭：fullPool=完整池覆盖、explicitCaliber=口径显式标识、noSilentFallback=禁止静默回退、showSampleN=角标显示样本数。minSample 为角标着色所需的最小历史样本数。step2 为「去掉挑好看的」：时间切分 + 同源回放 + 样本外确认，useReplay=true 表示复用 dragonReview 回放链（与旧版优势组合键口径一致）。step3 为「校准分数线」：params 为 bsMeta 参数化评分参数（amtPEnabled=false 剥离相对放量，boundaryBand 为阈值边界带），grid 为训练/验证参数网格。step2/step3 仅在总开关开启时生效；环境变量 BLEED_STOP_STEP2 / BLEED_STOP_STEP3 可用 1/0 单独关闭以便 A/B 与回退。"
 }

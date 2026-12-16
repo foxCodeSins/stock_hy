@@ -91,13 +91,14 @@ section('4. 口径分类与禁止静默回退');
   p.zt[0].sealFundSource = 'StockAPI涨停池(收盘封单额)';
   p.zt[0].sealFundAsOf = '2026-12-16T07:35:00.000Z';
   p.zt[0].sealFundOriginalRatio = 0.21;
-  // 收盘后但无收盘源 → fallback
+  // 显式切回 STOCK_SEAL=1 口径：收盘后但无收盘源 → fallback（不静默回退）
   const st1 = bs.apply({ pools: p, ladderPool: ladder(p), edgeStats, query: { bs: '1' }, analytics: stubAn,
-    now: new Date('2026-12-16T08:00:00Z') }); // 北京时间 16:00
+    expectStockSeal: true, now: new Date('2026-12-16T08:00:00Z') }); // 北京时间 16:00
   ok('收盘源 → close，已定稿', st1.caliberCounts.close === 1, JSON.stringify(st1.caliberCounts));
   ok('收盘后无源 → fallback（不静默）', st1.caliberCounts.fallback === 2, JSON.stringify(st1.caliberCounts));
   const l1 = ladder(p);
-  bs.apply({ pools: p, ladderPool: l1, edgeStats, query: { bs: '1' }, analytics: stubAn, now: new Date('2026-12-16T08:00:00Z') });
+  bs.apply({ pools: p, ladderPool: l1, edgeStats, query: { bs: '1' }, analytics: stubAn,
+    expectStockSeal: true, now: new Date('2026-12-16T08:00:00Z') });
   ok('fallback 不着色', l1[1].bsMeta.colorable === false && l1[1].bsMeta.provisional === true);
   ok('close 且样本足 → 可着色', l1[0].bsMeta.colorable === true && l1[0].bsMeta.rate === 41.7);
   ok('口径来源透传', l1[0].bsMeta.sealFundSource.indexOf('StockAPI') >= 0 && !!l1[0].bsMeta.sealFundAsOf);
@@ -107,6 +108,17 @@ section('4. 口径分类与禁止静默回退');
   bs.apply({ pools: p, ladderPool: l2, edgeStats, query: { bs: '1' }, analytics: stubAn,
     now: new Date('2026-12-16T02:00:00Z') }); // 北京时间 10:00 盘中
   ok('盘中无源 → intraday（正常未定稿）', l2[1].bsMeta.caliber === 'intraday' && l2[1].bsMeta.provisional === true);
+
+  // 默认口径（东财涨停池 fund）：盘后即当日最终快照，视为收盘定稿，不再标未定稿
+  const p3 = pool(3);
+  const st3 = bs.apply({ pools: p3, ladderPool: ladder(p3), edgeStats, query: { bs: '1' }, analytics: stubAn,
+    now: new Date('2026-12-16T08:00:00Z') });
+  ok('东财口径 → 全池 close 已定稿', st3.caliberCounts.close === 3 && !st3.caliberCounts.fallback, JSON.stringify(st3.caliberCounts));
+  ok('东财口径 → meta 标 eastmoney', st3.sealSource === 'eastmoney', String(st3.sealSource));
+  const l3 = ladder(p3);
+  bs.apply({ pools: p3, ladderPool: l3, edgeStats, query: { bs: '1' }, analytics: stubAn, now: new Date('2026-12-16T08:00:00Z') });
+  ok('东财口径 → 不着色禁令解除', l3[0].bsMeta.provisional === false && l3[0].bsMeta.caliber === 'close');
+  ok('东财口径 → 来源透传', l3[0].bsMeta.sealFundSource.indexOf('东方财富') >= 0);
 }
 
 section('5. 样本门槛与 UI 角标');
