@@ -981,7 +981,11 @@
       // 无左上组合角标时由 dtype 角标承载晋级率；两类角标统一贴左上、共用 edgeTone 色板并染整卡，
       // 卡位股在文字前加「★ 卡位股+」，与以前组合角标同形。
       const hasCornerMark = !!(corner && (corner.indexOf('data-edge-corner') >= 0 || corner.indexOf('data-seed-corner') >= 0));
-      const dtypeBase = bNow >= 2 ? dtypeCornerOf(x.dtypeMark, edgeStatsForDay) : null;
+      /* 止血 v2：仅当服务端下发 bsMeta 且总开关开启时改用独立模块角标；否则逐字走旧版 */
+      const bsOn = !!(window.BleedStopUI && window.BleedStopUI.enabled(S.data) && x.bsMeta);
+      const dtypeBase = bNow >= 2
+        ? (bsOn ? window.BleedStopUI.corner(x.bsMeta, edgeTone, E) : dtypeCornerOf(x.dtypeMark, edgeStatsForDay))
+        : null;
       const kwIntro = '卡位股（' + kwReason + '；全场最高板下一档，与「明日龙头」同源）· ';
       const dtypeCorner = !hasCornerMark
         ? (dtypeBase

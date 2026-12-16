@@ -18,6 +18,9 @@ const an = require('./lib/analytics');
 const py = require('./lib/pinyin');
 const mailer = require('./lib/mailer');
 const lhb = require('./lib/lhb');
+// 止血 v2：独立可回退模块，总开关默认关闭（见 bleed-stop.config.json）。
+// 关闭时本模块不执行任何写入，旧链路逐字不变。
+const bleed = require('./lib/bleed-stop');
 const { captureReview } = require('./capture_review');
 
 // 默认 8899：8787 常与其它本地服务冲突；可用环境变量 PORT 覆盖
@@ -366,6 +369,14 @@ async function buildDashboard(query) {
   // 连板股当日「一致 / 分歧」状态：仅 ≥2 板，供天梯卡片右上角角标按分歧类型显示对应历史晋级率
   const dtypeMap = an.dragonDtypeOf(pools);
   ladderPool.forEach(x => { if (dtypeMap[x.code]) x.dtypeMark = dtypeMap[x.code]; });
+  // 止血 v2 挂载点：模块内部自带开关与异常兜底，任何失败都只回退到上面这行旧逻辑。
+  // 只新增 bsMeta 字段，不改动 dtypeMap / dtypeMark / dragonEdge 等既有结果。
+  let bleedStop = { enabled: false };
+  try {
+    bleedStop = bleed.apply({ pools, ladderPool, edgeStats, query: f });
+  } catch (e) {
+    bleedStop = { enabled: false, step: 1, reason: '挂载异常，已回退旧版', error: String((e && e.message) || e) };
+  }
   // 梯队地位标签（卡位股）：与「明日龙头」dragonRole 同源，只用当日涨停池，不含未来数据、不参与评分
   const ladderRoles = an.ladderRoleMarks(pools, prevHistory);
   ladderPool.forEach(x => { if (ladderRoles[x.code]) x.ladderRole = ladderRoles[x.code]; });
@@ -427,6 +438,7 @@ async function buildDashboard(query) {
     port: ACTIVE_PORT,
     aiConfigured: aiStatus().configured,
     aiModel: aiStatus().model,
+    bleedStop,
     dataSourceNote: '全市场广度=新浪财经行情中心；实时快照/指数=腾讯证券行情；全球行情(港股/美股/国际商品)=腾讯证券行情，(日经225/韩国综合)=新浪财经全球指数；日K(前复权)=腾讯证券；涨停/炸板/强势/跌停池与连板数、封单、行业=东方财富涨停池；概念主线归组=东方财富概念板块成分。均为免费公开接口，非交易所官方推送，盘中可能有秒级延迟。',
     disclaimer: DISCLAIMER
   };
