@@ -1181,3 +1181,33 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .ky-tbl td.left .small{font-size:10px;line-height:1.45;max-width:190px}
 .ky-tbl .tag{font-size:10px;padding:1px 5px}
 .ky-tbl tbody tr:hover{background:var(--hover)}
+/* 龙虎榜席位 */
+.lhb-bar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.lhb-bar label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted);min-width:130px}
+.lhb-bar label:nth-child(2),.lhb-bar label:nth-child(3){min-width:190px;flex:1 1 190px}
+.lhb-bar input,.lhb-bar select{font-size:12px}
+.lhb-bar .btn{height:34px}
+.lhb-summary{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.lhb-kpi{padding:10px 13px;min-height:76px}
+.lhb-kpi .lbl{display:block;font-size:11px;color:var(--muted)}
+.lhb-kpi .big{display:block;font-size:18px;font-weight:700;margin-top:2px;line-height:1.25}
+.lhb-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px;align-items:start}
+.lhb-grid table{min-width:820px}
+.lhb-grid .lhb-seat-wrap table{min-width:660px}
+.lhb-grid .tbl-wrap{max-height:620px;overflow:auto}
+.lhb-grid th.sortable{cursor:pointer;user-select:none}
+.lhb-grid th.sortable:hover{color:var(--blue2)}
+.lhb-arrow{margin-left:3px;color:var(--blue2)}
+.lhb-reason{white-space:normal!important;min-width:210px;line-height:1.5}
+.lhb-seat-block{margin-top:8px}
+.lhb-seat-title{font-size:11.5px;font-weight:700;color:var(--ink2);margin-bottom:5px}
+.lhb-seat-tbl{table-layout:fixed;min-width:560px!important}
+.lhb-seat-tbl th,.lhb-seat-tbl td{padding:5px 8px;font-size:11px}
+.lhb-seat-tbl tr.lhb-hit{background:var(--up-bg)}
+.lhb-seat-name{color:var(--blue2);cursor:pointer;border-bottom:1px dashed transparent}
+.lhb-seat-name:hover{border-bottom-color:var(--blue2)}
+.lhb-state{padding:18px 20px;line-height:1.8}
+.lhb-error{border-left:3px solid var(--up)}
+.lhb-note{line-height:1.7}
+@media(max-width:1280px){.lhb-grid{grid-template-columns:1fr}}
+@media(max-width:900px){.lhb-summary{grid-template-columns:repeat(2,1fr)}.lhb-bar label,.lhb-bar label:nth-child(2),.lhb-bar label:nth-child(3){min-width:100%;flex:1 1 100%}}

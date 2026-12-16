@@ -17,6 +17,7 @@ const ds = require('./lib/datasource');
 const an = require('./lib/analytics');
 const py = require('./lib/pinyin');
 const mailer = require('./lib/mailer');
+const lhb = require('./lib/lhb');
 const { captureReview } = require('./capture_review');
 
 // 默认 8899：8787 常与其它本地服务冲突；可用环境变量 PORT 覆盖
@@ -30,7 +31,7 @@ const DISCLAIMER = '以上内容基于公开数据和量化分析，仅供参考
 
 /* ─────────── 可选大模型配置（仅存内存：不落盘、不写日志、不回传密钥） ─────────── */
 const aiConfig = { baseUrl: '', apiKey: '', model: '' };
-const AI_SYSTEM_PROMPT = '你是严谨的 A 股短线复盘研究助手。严格遵守：1) 只能使用用户消息中提供的行情数据，禁止编造任何数字、公司、事件、新闻、政策或研报；2) 不预测指数涨跌方向，不使用「必涨/必跌」等绝对表述；3) 不给出具体买卖价位、仓位指令或收益承诺；4) 每个结论都要点明依据的数据字段；5) 明确指出数据边界（本页结论仅由量价结构推导，公告/快讯消息面仅在「明日龙头」模块单独展示、未纳入本页评分，仍未接入龙虎榜，且均为非交易所官方推送的公开接口快照）。输出用简体中文，结构清晰、克制、可执行的是观察框架而非交易指令。';
+const AI_SYSTEM_PROMPT = '你是严谨的 A 股短线复盘研究助手。严格遵守：1) 只能使用用户消息中提供的行情数据，禁止编造任何数字、公司、事件、新闻、政策或研报；2) 不预测指数涨跌方向，不使用「必涨/必跌」等绝对表述；3) 不给出具体买卖价位、仓位指令或收益承诺；4) 每个结论都要点明依据的数据字段；5) 明确指出数据边界（本页结论仅由量价结构推导，公告/快讯消息面仅在「明日龙头」模块单独展示、未纳入本页评分，龙虎榜仅在独立模块展示席位与买卖金额、同样未纳入本页评分，且均为非交易所官方推送的公开接口快照）。输出用简体中文，结构清晰、克制、可执行的是观察框架而非交易指令。';
 
 function aiStatus() {
   return {
@@ -79,7 +80,7 @@ function postJson(url, headers, payload, timeout = 45000) {
 function buildAiPrompt(d) {
   const ov = d.overview, rv = d.review;
   const lines = [];
-  lines.push('【数据边界】以下均为免费公开接口快照，非交易所官方推送；公告/快讯消息面仅在「明日龙头」模块单独轮询展示（关键词规则归类），未纳入本页评分；仍未接入龙虎榜；不构成投资建议。');
+  lines.push('【数据边界】以下均为免费公开接口快照，非交易所官方推送；公告/快讯消息面仅在「明日龙头」模块单独轮询展示（关键词规则归类），未纳入本页评分；龙虎榜为独立模块的盘后公开快照，仅展示上榜股票与席位明细，不参与本页评分；不构成投资建议。');
   lines.push(`【时点】交易日 ${d.meta.poolDate}；腾讯实时快照 ${d.meta.quoteTick || '—'}；新浪全市场快照 ${d.meta.universeTick || '—'}；交易状态 ${d.meta.state}。`);
   lines.push(`【市场】档位「${ov.tier}」/情绪「${ov.emotion}」；${ov.up} 涨 / ${ov.down} 跌，广度 ${ov.breadth}%；涨幅≥5% ${ov.up5} 家、跌幅≥5% ${ov.down5} 家；指数均值 ${ov.idxAvg}%。`);
   lines.push(`【指数】${(ov.indices || []).map(i => i.name + ' ' + i.price + ' (' + (i.pct > 0 ? '+' : '') + i.pct + '%)').join('；')}`);
@@ -177,6 +178,7 @@ function cleanCacheKey(query) {
   return JSON.stringify(o);
 }
 const dashCache = createCache(9000);
+const lhbCache = createCache(120000);
 
 async function limitedMap(items, limit, fn) {
   const out = new Array(items.length);
@@ -2620,6 +2622,10 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return sendJson(res, { error: '大模型调用失败：' + String(e && e.message || e) + '。可检查接口地址 / Key / 模型名，或继续使用本地量化研判引擎。' }, 502);
       }
+    }
+    if (u.pathname === '/api/lhb') {
+      const v = await cachedCall(lhbCache, cleanCacheKey(q), q.force === '1', () => lhb.buildLhb(q));
+      return sendJson(res, v, v.ok ? 200 : 502);
     }
     if (u.pathname === '/api/pullback') return sendJson(res, await getPullback(q, q.force === '1'));
     if (u.pathname === '/api/support-reversal') {
