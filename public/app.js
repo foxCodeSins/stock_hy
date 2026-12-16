@@ -839,6 +839,93 @@
   }
   const AXIS = { axisLine: { lineStyle: { color: '#dbe3ec' } }, axisLabel: { color: '#6b7a8c', fontSize: 10 }, splitLine: { lineStyle: { color: '#eef2f7' } } };
 
+  /* ── 首板晋级潜力前 5：次日 1 进 2 观察，挂在复盘区连板天梯下方 ── */
+  function fppSectionHtml(fpp) {
+    if (!fpp || !fpp.list || !fpp.list.length) {
+      return '<div class="sec"><div class="sec-head"><h3>首板晋级潜力前 5</h3>' +
+        src('东方财富涨停池 / 主线题材 / 东财人气榜') + '</div>' +
+        '<div class="card empty">' + E((fpp && fpp.note) || '当日无符合口径的首板候选，暂不生成名单') + '</div></div>';
+    }
+    const dimColor = {};
+    (fpp.dims || []).forEach(d => { dimColor[d.key] = d.color || '#2f6fd0'; });
+    const dimLabel = {};
+    (fpp.dims || []).forEach(d => { dimLabel[d.key] = d.label; });
+    // 当前盘面主线概览：与本模块候选的主线归属同源，保证「与当前盘面热点保持一致」
+    const lineTags = (fpp.marketLines || []).map(t =>
+      '<span class="fpp-line" title="' + E((t.kind === 'concept' ? '概念' : '行业') + '主线 · ' + t.stage + ' · 预期' + t.outlook + ' · ' + t.count + ' 只涨停 / 最高 ' + t.maxBoard + ' 板') + '">' +
+      E(t.name) + '<i class="' + (t.kind === 'concept' ? 'con' : 'ind') + '">' + (t.kind === 'concept' ? '概念' : '行业') + '</i>' +
+      '<em>' + E(t.stage) + ' · ' + E(t.outlook) + '</em></span>').join('');
+    const bar =
+      '<div class="fpp-bar"><span class="fpp-bar-cap">当前市场主线</span><div class="fpp-bar-lines">' + lineTags + '</div>' +
+      '<span class="fpp-bar-meta" title="候选＝当日连板数为 1 的非 ST 涨停股；数据源与时点见下方口径说明">' +
+      '首板候选 ' + E(fpp.candidateCount) + ' 只 · 交易日 ' + E(String(fpp.date || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) +
+      ' · 人气 ' + E(fpp.popularityCount) + ' / 资金 ' + E(fpp.fundNowCount) + ' 只已覆盖</span></div>';
+
+    const kv = (k, v, tip, cls) => '<div class="fpp-kv"' + (tip ? ' title="' + E(tip) + '"' : '') + '>' +
+      '<span>' + E(k) + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + E(v) + '</b></div>';
+    const card = x => {
+      const d = x.data || {};
+      const ml = (x.mainlines || [])[0] || null;
+      const lines = (x.mainlines || []).map(l =>
+        '<span class="fpp-ml ' + (l.kind === 'concept' ? 'con' : 'ind') + '" title="' + E(
+          (l.kind === 'concept' ? '概念' : '行业') + '主线 · ' + l.stage + ' · 预期' + l.outlook + ' · ' + l.count + ' 只涨停 / 最高 ' + l.maxBoard + ' 板' +
+          ' · 题材历史晋级率 ' + N(l.promoRate, 1) + '%（n=' + E(l.promoN) + '）' + (l.boardPct !== null ? ' · 板块 ' + N(l.boardPct, 1) + '%' : '')) + '">' +
+        E(l.name) + '<i>' + E(l.stage) + '·' + E(l.outlook) + '</i></span>').join('');
+      const extras = (x.extraTags || []).map(t => '<span class="fpp-extra">' + E(t) + '</span>').join('');
+      const badges = (x.badges || []).map(t => '<span class="fpp-badge">' + E(t) + '</span>').join('');
+      const dims = (x.dims || []).map(dm =>
+        '<div class="fpp-dim"><span>' + E(dm.label) + '</span>' +
+        '<div class="fpp-dim-track"><i style="width:' + N(dm.score / dm.max * 100, 0) + '%;background:' + E(dm.color || '#2f6fd0') + '"></i></div>' +
+        '<b>' + N(dm.score, 1) + '<em>/' + E(dm.max) + '</em></b></div>').join('');
+      const fundTip = d.fundSource ? '来源：' + d.fundSource + '；主力净额＝超大单+大单净额' : '个股主力资金快照暂不可用';
+      const dataGrid =
+        kv('首封时间', d.firstSeal || '—', '东方财富涨停池 fbt 首次封板时间', d.firstSeal && d.firstSeal <= '10:00:00' ? 'up' : '') +
+        kv('最后封板', d.lastSeal || '—', '东方财富涨停池 lbt 最后封板时间') +
+        kv('封单/流通', (d.sealFundRatio === null ? '—' : N(d.sealFundRatio) + '%'), '封单额 ' + (d.sealFundYi === null ? '—' : N(d.sealFundYi) + ' 亿') + ' / 流通市值；≥1% 强封、0.3~1% 中档、<0.3% 弱封', (d.sealFundRatio !== null && d.sealFundRatio >= 1) ? 'up' : '') +
+        kv('炸板次数', E(d.brokenCount), '东方财富涨停池 zbc 开板次数', (d.brokenCount === 0 ? 'up' : (d.brokenCount >= 2 ? 'down' : ''))) +
+        kv('成交额', (d.amountYi === null ? '—' : N(d.amountYi) + ' 亿'), '腾讯证券实时快照成交额（元）换算') +
+        kv('换手率', (d.turnover === null ? '—' : N(d.turnover) + '%'), '腾讯证券实时快照换手率') +
+        kv('量比', N(d.volRatio), '东方财富涨停池 lb 量比（实时快照同步字段）') +
+        kv('流通市值', (d.floatCap === null ? '—' : N(d.floatCap) + ' 亿'), '东方财富涨停池 ltsz 流通市值') +
+        kv('主力净额', (d.mainNetYi === null ? '—' : (d.mainNetYi > 0 ? '+' : '') + N(d.mainNetYi) + ' 亿'), fundTip, (d.mainPct !== null && d.mainPct >= 0 ? 'up' : 'down')) +
+        kv('主力净额占比', (d.mainPct === null ? '—' : (d.mainPct > 0 ? '+' : '') + N(d.mainPct) + '%'), fundTip, (d.mainPct !== null && d.mainPct >= 0 ? 'up' : 'down')) +
+        kv('人气排名', (d.popRank === null ? '未上榜' : '第 ' + E(d.popRank) + ' 名'), '东方财富股吧人气榜排名，数字越小越热' + (d.popChange !== null ? '；榜单变动原始值 hisRc=' + E(d.popChange) : ''), (d.popRank !== null && d.popRank <= 50 ? 'up' : '')) +
+        kv('首板种子', (d.seedHits === null ? '—' : '命中 ' + E(d.seedHits) + '/6 项'), '首板龙头种子回测命中特征：' + ((d.seedReasons || []).join('、') || '无') + '；分档晋级率 ' + N(x.seedProb, 1) + '%') +
+        (ml ? kv('题材晋级率', (ml.promoRate === null ? '—' : N(ml.promoRate, 1) + '%'), '主线「' + ml.name + '」历史次日晋级率（60 日涨停池回测，n=' + E(ml.promoN) + '，全样本 ' + N(ml.promoBase, 1) + '%）', (ml.promoRate !== null && ml.promoRate >= ml.promoBase ? 'up' : 'down')) : '') +
+        kv('个股历史晋级', (d.histPromoRate === null ? '—' : N(d.histPromoRate, 1) + '%'), '该股近 60 日涨停后次日晋级率（n=' + E(d.histPromoN) + '）');
+      const reasons = (x.reasons || []).map(r =>
+        '<li><i style="background:' + E(dimColor[r.dim] || '#2f6fd0') + '"></i><span title="' + E(dimLabel[r.dim] || r.label) + '">' + E(r.text) + '</span></li>').join('');
+      const risks = (x.risks || []).map(r => '<li>' + E(r) + '</li>').join('');
+      return '<div class="fpp-card card">' +
+        '<div class="fpp-head">' +
+          '<div class="fpp-rank" title="晋级排序：按综合分降序">第 <b>' + E(x.rank) + '</b> 名</div>' +
+          '<div class="fpp-id"><div class="fpp-name">' + E(x.name) + '<span class="fpp-code">' + E(x.code) + '</span></div>' +
+            '<div class="fpp-lines">' + (lines || '<span class="fpp-extra">未归属当日主线</span>') + extras + '</div>' +
+            '<div class="fpp-ind">行业：' + E(x.industry) + (x.cumLabel ? ' · <b>' + E(x.cumLabel) + '</b> 反包票' : '') + '</div></div>' +
+          '<div class="fpp-score"><div class="fpp-score-big">' + N(x.score, 1) + '<em>/100</em></div>' +
+            '<div class="fpp-grade ' + (x.grade === '重点关注' ? 'g1' : x.grade === '潜力观察' ? 'g2' : 'g3') + '">' + E(x.grade) + '</div>' +
+            '<div class="fpp-promo" title="与连板天梯个股角标完全同源：反包分档 > 首板种子分档 > 优势组合；仅为历史相似特征组合的次日晋级比例">晋级率 <b>' + (x.promoRate === null ? '—' : N(x.promoRate, 1) + '%') + '</b><i>' + E(x.promoSource || '无样本') + (x.promoN !== null && x.promoN !== undefined ? ' n=' + E(x.promoN) : '') + '</i></div></div>' +
+        '</div>' +
+        (badges ? '<div class="fpp-badges">' + badges + '</div>' : '') +
+        '<div class="fpp-dims">' + dims + '</div>' +
+        '<div class="fpp-cols">' +
+          '<div class="fpp-col"><h5>核心数据依据</h5><div class="fpp-kv-grid">' + dataGrid + '</div>' +
+            '<div class="fpp-col-note">悬停各数值可查看字段来源与判定阈值；以上均为当日真实盘面字段，不含推测数字。</div></div>' +
+          '<div class="fpp-col"><h5>具体晋级原因 <span class="small muted">（按维度贡献排序）</span></h5><ul class="fpp-reasons">' + (reasons || '<li>暂无可用依据</li>') + '</ul>' +
+            '<h5>主要风险提示</h5><ul class="fpp-risks">' + (risks || '<li>数据不足，风险无法评估</li>') + '</ul></div>' +
+        '</div></div>';
+    };
+    const rules = (fpp.method && fpp.method.rules || []).map(r =>
+      '<b>' + E(r.name) + '</b>' + E(r.text)).join('<br>');
+    return '<div class="sec fpp-sec"><div class="sec-head"><h3>首板晋级潜力前 5 <span class="fpp-head-sub">次日 1 进 2 观察 · 与当前主线共振</span></h3>' +
+      src('东方财富涨停池 / 主线题材与生命周期 / 东财人气榜 / 个股资金流 · ' + E(String(fpp.date || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'))) + '</div>' +
+      bar + '<div class="fpp-list">' + fpp.list.map(card).join('') + '</div>' +
+      '<div class="note-box fpp-method"><b>' + E((fpp.method && fpp.method.title) || '评分口径与边界') + '</b><br>' + rules +
+      '<br><b>免责：</b>' + E(fpp.note || '') +
+      '<br><span class="small muted">数据源：' + E((fpp.sources || []).join('；')) +
+      '；首板种子回测 ' + E(fpp.seedDays) + ' 日 / ' + E(fpp.seedSamples) + ' 样本，题材晋级率回测 ' + E(fpp.promoDays) + ' 日窗口。</span></div></div>';
+  }
+
   /* ─────────────── 复盘计划 ─────────────── */
   function renderReview(d) {
     const ov = d.overview, rv = d.review, m = d.meta;
@@ -1414,6 +1501,7 @@
       '</div></div>' +
       '</div>' +
 
+      fppSectionHtml(d.firstBoardPromotion) +
       fundHtml +
       (mailshot ? '' : prevLadderHtml) +
 

@@ -418,6 +418,27 @@ async function buildDashboard(query) {
     meta: { universeTick: universe.ticktime, quoteTick, poolDate: pools.date }
   });
 
+  // 8) 首板晋级潜力前 5：当日首板候选 + 主线/题材/板块 + 东财人气榜 + 个股资金，规则化打分。
+  //    候选复用天梯的完整涨停池（已富化腾讯快照与涨停池字段），只对首板拉取人气/资金，
+  //    两个上游均自带缓存（人气 60/120s、个股资金 30s），主看板 9s 缓存内不会重复打接口。
+  const fppPool = opps.ladderZt || opps.zt || pools.zt || [];
+  const fppFirst = fppPool.filter(x => x && /^\d{6}$/.test(String(x.code || '')) &&
+    (Number(x.boards) || 1) === 1 && !/ST/i.test(String(x.name || '')));
+  const [fppPop, fppFundArr] = await Promise.all([
+    ds.getEastmoneyPopularity(fppFirst.map(x => x.code)).catch(() => ({})),
+    limitedMap(fppFirst, 6, async x => ds.getStockFundNow(x.code).catch(() => null))
+  ]);
+  const fppFund = {};
+  fppFirst.forEach((x, i) => { if (fppFundArr[i]) fppFund[x.code] = fppFundArr[i]; });
+  const fppBoards = { industry: boards.industry || [], concept: [...(boards.concept || []), ...candConcepts] };
+  const firstBoardPromotion = an.firstBoardPromotionPicks({
+    zt: fppPool, themes, conceptThemes, boards: fppBoards,
+    conceptMap: ladderConceptMap, seed,
+    themePromo: { industry: industryPromo, concept: conceptPromo },
+    popularity: fppPop, fundNow: fppFund, fundFlow,
+    poolDate: pools.date, edgeStats
+  });
+
   const meta = {
     ...beijingNow(),
     generatedAt: new Date().toISOString(),
@@ -444,7 +465,7 @@ async function buildDashboard(query) {
   };
 
   // 概率随主看板一起下发（按所选窗口缓存；冷启动不阻塞，后台算完后下次刷新带上）
-  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按' + (conceptUniverse.fallback ? '新浪概念板块（东财暂不可用，已降级）' : '东方财富概念板块') + '成分股把当日涨停股重新分组（一只票可属多个概念；来源：' + (conceptUniverse.source || '概念板块暂不可用') + '），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', conceptBoards: candConcepts, conceptSource: conceptUniverse.source, conceptAsOf: conceptUniverse.asOf, conceptSourceFallback: conceptUniverse.fallback, themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用东方财富概念板块成分（' + candConcepts.length + ' 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
+  return { meta, overview: ov, review, themes, conceptThemes, conceptNote: '按' + (conceptUniverse.fallback ? '新浪概念板块（东财暂不可用，已降级）' : '东方财富概念板块') + '成分股把当日涨停股重新分组（一只票可属多个概念；来源：' + (conceptUniverse.source || '概念板块暂不可用') + '），用与行业题材相同的量价规则判定生命周期；概念分组≥2只成分股涨停才计入。', conceptBoards: candConcepts, conceptSource: conceptUniverse.source, conceptAsOf: conceptUniverse.asOf, conceptSourceFallback: conceptUniverse.fallback, themePromo: { industry: industryPromo, concept: conceptPromo }, picks, lowbuy, opportunities: opps, limitDownPool: pools.dt || [], boards, fundFlow, globalMarkets, relay, ai, prevLadder, firstBoardSeed: seed, edgeStats, firstBoardPromotion, conceptMap: ladderConceptMap, conceptMapNote: '连板天梯「概念龙头」标签优先取同花顺当日涨停原因（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签拆分），再用东方财富概念板块成分（' + candConcepts.length + ' 个候选板块）补充；与概念主线卡片的排名规则相同，但分组来源更贴近当日题材，一股可属多概念。' };
 }
 
 /* ─────────── 主线题材 · 历史回放（按交易日重算卡片） ─────────── */
