@@ -1807,11 +1807,17 @@ async function getEdgeStats(days, force) {
     return an.dragonEdgeStats(history, { days: d, maxCandidates: 200 });
   });
 }
-/** 主看板下发用：冷启动时先返回 null 不阻塞首屏，统计在后台跑，下次刷新自然带上 */
+/** 主看板下发用：有旧值就先返回旧值（同一口径、最多 10 分钟前的统计），过期时后台触发一次重算。
+    旧实现过期即返回 null，会让 dashboard 的 edgeStats 在重算窗口内为空，止血 v2 角标整屏显示
+    「样本待载入」；10 分钟前的历史统计完全可用，不该在重算期间制造空窗。
+    仅当进程刚启动、缓存全空时才返回 null（此时首屏统计由启动预热后台补齐）。 */
 function getEdgeStatsSnapshot(days) {
   const d = edgeDaysOf(days);
   const hit = edgeStatsCache.values.get(d);
-  if (hit && Date.now() - hit.at < 600000) return hit.value;
+  if (hit && Date.now() - hit.at >= edgeStatsCache.ttl && !edgeStatsCache.inflight.has(d)) {
+    getEdgeStats(d, false).catch(() => { });
+  }
+  if (hit) return hit.value;
   if (!edgeStatsCache.inflight.has(d)) getEdgeStats(d, false).catch(() => { });
   return null;
 }

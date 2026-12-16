@@ -932,6 +932,10 @@
     // 止血 v2 开关显示：以服务端本次响应的实际状态为准，并标出生效来源，避免只显示乐观状态
     const bsMeta = (d && d.meta && d.meta.bleedStop) || null;
     const bsOn = bleedStopEnabled(d);
+    // 服务端本次响应是否带「截至窗口」的晋级率统计。冷启动/缓存重建的短暂空窗里 edgeStats 为 null，
+    // 此时 bsMeta.n 全为 null，止血角标会整屏写「样本待载入」；改为逐字走旧版角标（用 S.edgeStats 上次快照），
+    // 统计恢复后自动切回止血角标，用户不会看到技术性占位文字卡住。
+    const statsReady = !!(d && d.edgeStats && Array.isArray(d.edgeStats.byDtype));
     const bsSrcText = ({ query: '本次请求', env: '环境变量', config: '配置文件' })[bsMeta && bsMeta.source] || '—';
     // 「已标注」是服务端 bsMeta 数据挂载数（不等于可见角标数）；口径未定稿只数由 caliberCounts 得出，避免「标记 32 只」被误读成 32 个角标
     const bsProCnt = (bsMeta && bsMeta.caliberCounts)
@@ -1111,8 +1115,9 @@
       // 无左上组合角标时由 dtype 角标承载晋级率；两类角标统一贴左上、共用 edgeTone 色板并染整卡，
       // 卡位股在文字前加「★ 卡位股+」，与以前组合角标同形。
       const hasCornerMark = !!(corner && (corner.indexOf('data-edge-corner') >= 0 || corner.indexOf('data-seed-corner') >= 0));
-      /* 止血 v2：仅当服务端下发 bsMeta 且总开关开启时改用独立模块角标；否则逐字走旧版 */
-      const bsOn = !!(window.BleedStopUI && window.BleedStopUI.enabled(S.data) && x.bsMeta);
+      /* 止血 v2：仅当服务端下发 bsMeta、总开关开启且本次响应带晋级率统计时改用独立模块角标；
+         否则逐字走旧版（统计空窗时旧版可用 S.edgeStats 上次快照，不会写「样本待载入」） */
+      const bsOn = !!(window.BleedStopUI && window.BleedStopUI.enabled(S.data) && statsReady && x.bsMeta);
       const dtypeBase = bNow >= 2
         ? (bsOn ? window.BleedStopUI.corner(x.bsMeta, edgeTone, E) : dtypeCornerOf(x.dtypeMark, edgeStatsForDay))
         : null;
