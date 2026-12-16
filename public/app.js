@@ -4969,6 +4969,19 @@
     set('.lhb-seat-wrap', snap.seatScroll);
     if (Number.isFinite(Number(snap.pageY))) window.scrollTo(0, Number(snap.pageY));
   }
+  /* 「股票」区域点击：只做平滑回顶，不改筛选 / 排序 / 展开状态，也不触发其它模块 */
+  function lhbScrollListTop(kind) {
+    const pane = $('pane-lhb');
+    if (!pane) return;
+    const wrap = pane.querySelector(kind === 'seat' ? '.lhb-seat-wrap' : '.lhb-stock-wrap');
+    if (!wrap) return;
+    wrap.scrollTo({ top: 0, behavior: 'smooth' });
+    const card = wrap.closest('.card');
+    if (card) {
+      const top = Math.max(0, window.scrollY + card.getBoundingClientRect().top - 10);
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
+  }
   function lhbStockName(code, j) {
     const x = ((j && j.list) || []).find(v => v.code === code);
     return x ? x.name : code;
@@ -5112,6 +5125,12 @@
   function bindLhbEvents() {
     const pane = $('pane-lhb');
     pane.addEventListener('click', e => {
+      const toTop = e.target.closest('[data-lhb-scroll-top]');
+      if (toTop) {
+        e.preventDefault(); e.stopPropagation();
+        lhbScrollListTop(toTop.dataset.lhbScrollTop);
+        return;
+      }
       const act = e.target.closest('[data-lhb-act]');
       if (act) {
         const a = act.dataset.lhbAct;
@@ -5228,7 +5247,7 @@
   }
   function lhbStockHtml(j) {
     const o = S.lhb.opts;
-    const heads = '<tr><th class="left">股票 / 交易日</th><th class="left">上榜原因</th>' +
+    const heads = '<tr><th class="left lhb-scroll-head" data-lhb-scroll-top="stock" title="点击回到股票列表顶部">股票 / 交易日</th><th class="left">上榜原因</th>' +
       lhbSortHead('涨跌幅', 'pct', o.sort, o.dir) + lhbSortHead('买入额', 'buy', o.sort, o.dir) +
       lhbSortHead('卖出额', 'sell', o.sort, o.dir) + lhbSortHead('净买入', 'net', o.sort, o.dir) +
       lhbSortHead('成交额', 'amount', o.sort, o.dir) + '<th>席位</th></tr>';
@@ -5248,15 +5267,16 @@
         lhbSeatBlock('买入席位', x.buySeats) + lhbSeatBlock('卖出席位', x.sellSeats) + '</td></tr>';
       return main + detail;
     }).join('');
-    return '<div class="card pad"><div class="sm-block-head"><h4>上榜股票 · 买卖金额与席位明细</h4>' +
-      '<span class="small muted">共 ' + E(j.summary.stockCount) + ' 只，展示 ' + E(j.list.length) + ' 只 · 点击表头排序 / 点击股票展开席位</span></div>' +
+    return '<div class="card pad"><div class="sm-block-head"><h4 class="lhb-scroll-head" data-lhb-scroll-top="stock" title="点击回到股票列表顶部">上榜股票 · 买卖金额与席位明细</h4>' +
+      '<span class="small muted">共 ' + E(j.summary.stockCount) + ' 只，展示 ' + E(j.list.length) + ' 只 · 点击「股票」回顶 / 点击其它表头排序 / 点击股票展开席位</span></div>' +
       '<div class="tbl-wrap lhb-stock-wrap"><table><thead>' + heads + '</thead><tbody>' + body + '</tbody></table></div></div>';
   }
   function lhbSeatHtml(j) {
     const o = S.lhb.opts;
     const head = '<tr><th class="left">#</th><th class="left">营业部席位</th>' +
       lhbSortHead('买入', 'buy', o.seatSort, o.seatDir, 'seatSort') + lhbSortHead('卖出', 'sell', o.seatSort, o.seatDir, 'seatSort') +
-      lhbSortHead('净买入', 'net', o.seatSort, o.seatDir, 'seatSort') + lhbSortHead('股票', 'stockCount', o.seatSort, o.seatDir, 'seatSort') +
+      lhbSortHead('净买入', 'net', o.seatSort, o.seatDir, 'seatSort') +
+      '<th class="left lhb-scroll-head" data-lhb-scroll-top="seat" title="点击回到席位列表顶部">股票</th>' +
       lhbSortHead('3日胜率', 'win3d', o.seatSort, o.seatDir, 'seatSort') + '</tr>';
     const body = j.hotSeats.map((s, i) => '<tr><td class="left num">' + (i + 1) + '</td>' +
       '<td class="left"><span class="lhb-seat-name" data-lhb-seat="' + E(s.name) + '" data-lhb-seat-code="' + E(s.code || '') + '" title="点击查看席位详情">' + E(s.name) + '</span>' +
@@ -5264,8 +5284,8 @@
       (s.stocks && s.stocks.length ? ' · ' + E(s.stocks.map(v => v.code + ' ' + (v.net >= 0 ? '+' : '') + YI(v.net)).join('；')) : '') + '</div></td>' +
       '<td class="num">' + YI(s.buy) + '</td><td class="num">' + YI(s.sell) + '</td><td class="num">' + lhbNet(s.net) + '</td>' +
       '<td class="num">' + E(s.stockCount) + '</td><td class="num">' + (s.win3d === null ? '—' : N(s.win3d, 1) + '%') + '</td></tr>').join('');
-    return '<div class="card pad"><div class="sm-block-head"><h4>热门营业部排行</h4>' +
-      '<span class="small muted">当日上榜席位汇总 · 点击表头排序 / 点击名称查看详情与确认筛选</span></div>' +
+    return '<div class="card pad"><div class="sm-block-head"><h4 class="lhb-scroll-head" data-lhb-scroll-top="seat" title="点击回到席位列表顶部">热门营业部排行</h4>' +
+      '<span class="small muted">当日上榜席位汇总 · 点击「股票」回顶 / 点击其它表头排序 / 点击名称查看详情与确认筛选</span></div>' +
       '<div class="tbl-wrap lhb-seat-wrap"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
       '<div class="small muted" style="margin-top:8px">席位汇总仅覆盖当日已披露的上榜股票，不代表该营业部全市场成交；同一席位买入榜与卖出榜已按席位代码去重合并。</div></div>';
   }

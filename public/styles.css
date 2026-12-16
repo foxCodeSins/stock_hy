@@ -1209,6 +1209,8 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .lhb-state{padding:18px 20px;line-height:1.8}
 .lhb-error{border-left:3px solid var(--up)}
 .lhb-note{line-height:1.7}
+.lhb-scroll-head{cursor:pointer;user-select:none}
+.lhb-scroll-head:hover{color:var(--blue2)}
 /* 龙虎榜席位详情：选择 / 确认 / 返回 */
 .lhb-detail-head{display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 .lhb-detail-head h3{font-size:15px}
