@@ -373,7 +373,7 @@ async function buildDashboard(query) {
   // 只新增 bsMeta 字段，不改动 dtypeMap / dtypeMark / dragonEdge 等既有结果。
   let bleedStop = { enabled: false };
   try {
-    bleedStop = bleed.apply({ pools, ladderPool, edgeStats, query: f });
+    bleedStop = bleed.apply({ pools, ladderPool, edgeStats, query: f, history: longHistory, analytics: an });
   } catch (e) {
     bleedStop = { enabled: false, step: 1, reason: '挂载异常，已回退旧版', error: String((e && e.message) || e) };
   }

@@ -925,7 +925,11 @@
         : (x.industry || '未分类');
       // 历史回放的晋级率用服务端「截至该日」重算的统计，避免套用今日实时统计造成数字对不上
       const edgeStatsForDay = ladderIsHistory ? (S.ladderData.edgeStats || null) : null;
-      const edge = dgEdgeOf(x.dragonEdge, edgeStatsForDay);
+      /* 第 2 步：仅当开关开启且样本外确认报告可用时，过滤掉「训练段好看、验证段不达标」的组合；
+         历史回放沿用「截至该日」静态统计，不套用今日报告；过滤未启用时逐字走旧逻辑 */
+      const bsEdgeOn = !ladderIsHistory && !!(window.BleedStopUI && window.BleedStopUI.edgeFilterOn(S.data));
+      const edge0 = dgEdgeOf(x.dragonEdge, edgeStatsForDay);
+      const edge = (bsEdgeOn && edge0 && !window.BleedStopUI.edgeConfirmed(S.data, edge0.key)) ? null : edge0;
       // 累计板型：东财 zttj 口径「近 N 日涨停 M 次」。反包票连续板数被低估，单独标出 N天M板（与明日龙头 boardLabelOf 同口径）
       const bNow = Number(x.boards) || 1;
       const cumB = Number(x.statCount) || bNow, cumD = Number(x.statDays) || 0;
@@ -2738,8 +2742,10 @@
   function edgeLegendInner(compact, stArg, noControls) {
     const st = stArg || S.edgeStats;
     const ctl = noControls ? '' : edgeDaysControl();
+    const bsNote = (!stArg && window.BleedStopUI) ? window.BleedStopUI.stepNote(S.data) : '';
     const head = '<div class="dg-card-head"><h4>历史优势组合 · 彩色边框标记</h4>' +
-      '<span class="small muted">' + (stArg ? '按该日及之前窗口单独重算（不使用今日回测结果）' : '概率由服务端按选定窗口实时统计') + '</span></div>';
+      '<span class="small muted">' + (stArg ? '按该日及之前窗口单独重算（不使用今日回测结果）' : '概率由服务端按选定窗口实时统计') + '</span>' +
+      (bsNote ? '<span class="small muted">' + E(bsNote) + '</span>' : '') + '</div>';
     if (!st || !st.available || !st.combos) {
       const pending = '<div class="small muted">' +
         (S.edgeDaysLoading ? '正在按 ' + S.edgeDays + ' 个交易日窗口统计…（首次需回溯历史涨停池，可能要十几秒）' : '正在统计各组合晋级率…（数据随主看板刷新下发）') +
