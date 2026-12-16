@@ -73,6 +73,27 @@
   function ladderMarksSave() {
     try { localStorage.setItem(LADDER_MARKS_KEY, JSON.stringify(S.ladderMarks)); } catch (e) { /* 隐私模式下忽略 */ }
   }
+  /* ── 止血 v2 页面开关：null=未设置（跟随服务端配置 / 环境变量），true / false=用户显式选择，
+        随 /api/dashboard 的 bs 参数下发，优先级高于服务端配置，便于在页面内直接 A/B 与随时回退 ── */
+  const BLEED_STOP_KEY = 'stockhy_bleed_stop_v1';
+  function bleedStopLoad() {
+    try {
+      const v = localStorage.getItem(BLEED_STOP_KEY);
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch (e) { /* 隐私模式下忽略 */ }
+    return null;
+  }
+  function bleedStopSave() {
+    try {
+      if (S.bleedStop === null) localStorage.removeItem(BLEED_STOP_KEY);
+      else localStorage.setItem(BLEED_STOP_KEY, S.bleedStop ? '1' : '0');
+    } catch (e) { /* 隐私模式下忽略 */ }
+  }
+  /** 服务端本次响应里 v2 是否真正生效（唯一可信状态，避免乐观显示误导） */
+  function bleedStopEnabled(d) {
+    return !!(d && d.meta && d.meta.bleedStop && d.meta.bleedStop.enabled);
+  }
   /* ── 连板天梯地位口径：概念（东方财富概念成分，与概念主线同源，默认）/ 行业（东财行业归属，可手动切回） ── */
   const LADDER_SCOPE_KEY = 'stockhy_ladder_role_scope_v2';
   function ladderScopeLoad() {
@@ -221,6 +242,7 @@
     ladderDate: null, ladderData: null, ladderDates: [], ladderLoading: false,     ladderKind: 'zt',
     ladderMarks: ladderMarksLoad(),
     ladderRoleScope: ladderScopeLoad(),
+    bleedStop: bleedStopLoad(),
     themeHist: { date: '', dates: [], data: null, loading: false, error: null, req: 0 },
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
@@ -471,6 +493,8 @@
     const q = new URLSearchParams();
     Object.keys(f).forEach(k => { if (f[k] !== '' && f[k] !== undefined) q.set(k, f[k]); });
     q.set('edgeDays', String(S.edgeDays));
+    // 止血 v2 页面开关：未设置时不传 bs，完全跟随服务端配置 / 环境变量；用户切换后按本次请求覆盖
+    if (S.bleedStop !== null) q.set('bs', S.bleedStop ? '1' : '0');
     if (force) q.set('force', '1');
     $('btnRefresh').disabled = true;
     try {
@@ -818,6 +842,13 @@
   /* ─────────────── 复盘计划 ─────────────── */
   function renderReview(d) {
     const ov = d.overview, rv = d.review, m = d.meta;
+    // 止血 v2 开关显示：以服务端本次响应的实际状态为准，并标出生效来源，避免只显示乐观状态
+    const bsMeta = (d && d.meta && d.meta.bleedStop) || null;
+    const bsOn = bleedStopEnabled(d);
+    const bsSrcText = ({ query: '本次请求', env: '环境变量', config: '配置文件' })[bsMeta && bsMeta.source] || '—';
+    const bsStateText = bsOn
+      ? '已开启 · ' + bsSrcText + (bsMeta.marked ? ' · 标记 ' + bsMeta.marked + ' 只' : '')
+      : '已关闭 · 旧版口径' + (S.bleedStop === null ? '（跟随服务端）' : '');
     // 邮件截图模式（?mailshot=1）：只呈现当日实时数据，隐藏「昨日连板天梯」等历史梯队块
     const mailshot = new URLSearchParams(location.search).has('mailshot');
     const facts = rv.facts.map(f => '<div class="fact"><div class="fl">' + E(f.label) + '</div><div class="fv">' + E(f.value) + '<div class="fn">' + E(f.note) + '</div></div></div>').join('');
@@ -1311,6 +1342,12 @@
       '<input type="checkbox" id="showEdgeMarks"' + (S.ladderMarks.edge ? ' checked' : '') + '> 优势组合标记</label>' +
       '<label class="check ld-marks" title="控制严重异动提示：按真实日K算 10 日累计涨幅距 +100% 阈值还需几个涨停（非交易所认定，设置会记住）">' +
       '<input type="checkbox" id="showSevereMarks"' + (S.ladderMarks.severe ? ' checked' : '') + '> 严重异动标记</label>' +
+      '<div class="ld-tabs bs-tabs">' +
+      '<button type="button" id="bsSwitch" class="ld-tab bs-switch ' + (bsOn ? 'is-on' : 'is-off') + '"' +
+      ' title="点击切换止血 v2 模块：开启后按完整涨停池、样本外确认与显式封单口径重算天梯角标；关闭则逐字回退旧版。选择会记住，并随主看板请求下发">' +
+      '<span class="bs-dot"></span>止血 v2 <b>' + (bsOn ? '开' : '关') + '</b></button>' +
+      '<span class="bs-state" id="bsState" title="服务端本次响应的实际生效状态与来源">' + E(bsStateText) + '</span>' +
+      '</div>' +
       '</div></div>' +
       (ladderIsHistory && S.ladderDate !== m.poolDate ? '<div class="note-box" style="margin:0 0 8px">历史回放：' +
         E(String(S.ladderDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + ' 的' + (S.ladderKind === 'dt' ? '跌停' : '涨停') + '池（来源：' + E(S.ladderData.source || '东方财富') +
@@ -1381,6 +1418,20 @@
       S.ladderMarks.severe = e.target.checked;
       ladderMarksSave();
       renderReview(S.data);
+    };
+    // 止血 v2 页面开关：切换后把 bs 随主看板请求下发并强制刷新，按钮开/关由服务端实际状态重绘
+    const bsBtn = $('bsSwitch');
+    if (bsBtn) bsBtn.onclick = () => {
+      S.bleedStop = !bleedStopEnabled(S.data);
+      bleedStopSave();
+      bsBtn.disabled = true;
+      const bsState = $('bsState');
+      if (bsState) bsState.textContent = '切换中…';
+      refresh(true).finally(() => {
+        const b = $('bsSwitch'), s = $('bsState');
+        if (b) b.disabled = false;
+        if (s && s.textContent === '切换中…') s.textContent = '切换未完成，保持原状态';
+      });
     };
     $('pane-review').querySelectorAll('.ld-tab[data-kind]').forEach(btn => {
       btn.onclick = () => { S.ladderKind = btn.dataset.kind; renderReview(S.data); };

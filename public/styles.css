@@ -500,6 +500,19 @@ ul.tight li{margin-bottom:2px}
 .ld-scope .ld-tab.active{background:var(--purple);color:#fff}
 .ld-marks{font-size:11px;white-space:nowrap;padding-left:2px;user-select:none}
 .ld-marks input{width:13px;height:13px;margin:0}
+/* 止血 v2 页面开关：与 ld-tabs 同形同尺寸，圆点 + 「开 / 关」文字明确显示状态，右侧标服务端实际生效状态 */
+.bs-tabs{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:7px;background:#f8fafc;overflow:hidden}
+.bs-switch{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;line-height:1.5;font-size:11px;font-weight:700}
+.bs-switch b{font-size:11px;font-weight:800;letter-spacing:.3px}
+.bs-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--muted)}
+.bs-switch.is-on{background:var(--blue);color:#fff}
+.bs-switch.is-on:hover{background:#173d70;color:#fff}
+.bs-switch.is-on .bs-dot{background:#4ade80;box-shadow:0 0 0 2px rgba(74,222,128,.3)}
+.bs-switch.is-off{background:transparent;color:var(--ink2)}
+.bs-switch.is-off:hover{background:#eef2f7}
+.bs-switch.is-off .bs-dot{background:var(--muted)}
+.bs-switch:disabled{opacity:.6;cursor:wait}
+.bs-state{font-size:10.5px;color:var(--muted);padding:0 8px;white-space:nowrap;line-height:1.5}
 /* 跌停天梯：按连续跌停天数分层（绿=跌，层级越高绿越深） */
 .dt-summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 9px}
 .em-tier.dt-tier{border-color:#cfe9dd}
