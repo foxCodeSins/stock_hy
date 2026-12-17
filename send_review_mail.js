@@ -28,7 +28,7 @@ const { captureReview } = require('./capture_review');
     shot = (await captureReview()).path;
     console.log('[邮件] 截图完成：' + shot);
   } catch (e) {
-    console.warn('[邮件] 截图失败，将只发送文字版：' + (e && e.message || e));
+    console.warn('[邮件] 截图失败，本次只发送文字版（不会附带旧截图）：' + (e && e.message || e));
   }
 
   const mail = mailer.buildReviewMail(d, { reviewShot: shot });

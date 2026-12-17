@@ -2628,7 +2628,7 @@ const server = http.createServer(async (req, res) => {
         const d = await getDashboard({}, false);
         let shot = '';
         try { shot = (await captureReview()).path; }
-        catch (e) { console.warn('复盘页截图失败，仅发送文字版：' + String(e && e.message || e)); }
+        catch (e) { console.warn('复盘页截图失败，本次仅发送文字版（不附带旧截图）：' + String(e && e.message || e)); }
         const mail = mailer.buildReviewMail(d, { reviewShot: shot });
         const r = await mailer.sendMail(cfg, mail);
         return sendJson(res, { ok: true, ...r, withShot: mail.inlineImages.length > 0, basedOn: { poolDate: d.meta.poolDate, generatedAt: d.meta.generatedAt } });
