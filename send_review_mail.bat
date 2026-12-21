@@ -7,7 +7,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Sending A-share review plan email ...
+echo Running scheduled report task ...
 set "NODE_EXE="
 set "VERS_DIR=%USERPROFILE%\.workbuddy\binaries\node\versions"
 rem Prefer the bundled Node.js recorded in the "current" file.
@@ -37,8 +37,8 @@ echo Using Node: !NODE_EXE!
 "!NODE_EXE!" send_review_mail.js
 echo.
 if errorlevel 1 (
-  echo [ERROR] Failed to send email. See message above.
+  echo [ERROR] Task failed. See message above.
 ) else (
-  echo Email sent.
+  echo Task done.
 )
 pause

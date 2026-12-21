@@ -6,7 +6,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Starting A-share live review system ...
+echo Starting local dashboard service ...
 echo Default port 8899. If occupied, the next free port is used; see console output.
 set "NODE_EXE="
 set "VERS_DIR=%USERPROFILE%\.workbuddy\binaries\node\versions"

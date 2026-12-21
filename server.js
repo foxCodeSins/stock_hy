@@ -2628,7 +2628,7 @@ const server = http.createServer(async (req, res) => {
         const d = await getDashboard({}, false);
         let shot = '';
         try { shot = (await captureReview()).path; }
-        catch (e) { console.warn('复盘页截图失败，本次仅发送文字版（不附带旧截图）：' + String(e && e.message || e)); }
+        catch (e) { console.warn('报表快照失败，本次仅发送文字版（不附带旧快照）：' + String(e && e.message || e)); }
         const mail = mailer.buildReviewMail(d, { reviewShot: shot });
         const r = await mailer.sendMail(cfg, mail);
         return sendJson(res, { ok: true, ...r, withShot: mail.inlineImages.length > 0, basedOn: { poolDate: d.meta.poolDate, generatedAt: d.meta.generatedAt } });
@@ -2819,7 +2819,7 @@ const server = http.createServer(async (req, res) => {
           cumBase: seed.cumBase, cumTiers: seed.cumTiers, cumCountTiers: seed.cumCountTiers,
           factors: seed.factors, note: seed.note, asOf: wanted
         };
-      } catch (e) { console.warn('[ladder] 首板种子标记失败：' + e.message); }
+      } catch (e) { console.warn('[calc] 数据标记失败：' + e.message); }
       /* 历史回放的「历史优势组合」晋级率：按截至该日的窗口单独重算，不再套用今日实时统计，
          避免角标概率引用该日之后的数据（未来函数），也避免与历史当天显示的数字对不上。 */
       let histEdge = null;
@@ -2837,19 +2837,19 @@ const server = http.createServer(async (req, res) => {
               method: st.method, note: st.note
             };
             ladderHistEdgeCache.set(wanted, { at: Date.now(), value: histEdge });
-          } catch (e) { console.warn('[ladder] 截至该日晋级率统计失败：' + e.message); }
+          } catch (e) { console.warn('[calc] 统计计算失败：' + e.message); }
         }
       }
       const edgeSnapshot = getEdgeStatsSnapshot(q.edgeDays);
       const edgeMarks = histEdge ? histEdge.marks : (edgeSnapshot && edgeSnapshot.marks);
       const edgeSmall = histEdge ? histEdge.smallMarks : (edgeSnapshot && edgeSnapshot.smallMarks);
       try { dragonEdges = an.dragonEdgeMarks(dayPools, histUpTo, edgeMarks, edgeSmall); }
-      catch (e) { console.warn('[ladder] 历史优势组合标记失败：' + e.message); }
+      catch (e) { console.warn('[calc] 历史标记失败：' + e.message); }
       /* 梯队地位标签（卡位股）：按「截至该日」的当日涨停池重放 dragonRole，与明日龙头同源，
          只用该日结构、不含该日之后的任何结果，切换历史日期时会随当日最高板自然变化。 */
       let ladderRoles = {};
       try { ladderRoles = an.ladderRoleMarks(dayPools, histUpTo); }
-      catch (e) { console.warn('[ladder] 梯队地位标记失败：' + e.message); }
+      catch (e) { console.warn('[calc] 分层标记失败：' + e.message); }
       // 严重异动标记：历史回放只用到该日（含）的日K，不引入该日之后的行情，避免未来函数。
       // 同一批日K同时用于次日晋级的事后校验（D+1 已发生事实，不参与当日任何概率标记）。
       let severeMarks = {}, klineByCode = {};
@@ -2865,7 +2865,7 @@ const server = http.createServer(async (req, res) => {
           const sev = an.severeVolatilityForecast({ rows: upto, source: d.source, adjusted: d.adjusted }, zt.find(x => String(x.code) === c) || {});
           if (['triggered', 'imminent', 'near'].indexOf(sev.level) >= 0) severeMarks[c] = sev;
         });
-      } catch (e) { console.warn('[ladder] 严重异动标记失败：' + e.message); }
+      } catch (e) { console.warn('[calc] 波动标记失败：' + e.message); }
       /* 次日实际晋级结果：概率标记只用截至该日的数据，这里用已发生的 D+1 事实逐股对照。
          口径与 dragonReview 一致：仍涨停且连续板数增加=晋级；仍涨停=持平；炸板池=炸板；否则未再涨停。
          再用腾讯前复权日K独立校验 D+1 是否收盘涨停：涨停池缺票 / 连板数口径异常时按日K补正为晋级，
@@ -3061,9 +3061,9 @@ function startListen(port, retries) {
   const onListening = () => {
     cleanup();
     ACTIVE_PORT = port;
-    console.log('A股实时复盘与短线机会系统已启动');
+    console.log('本地数据服务已启动');
     console.log('本机访问: http://localhost:' + port);
-    console.log('数据源: 新浪财经行情中心 / 腾讯证券行情 / 东方财富涨停池（均为免费公开接口）');
+    console.log('数据通道: 已就绪（公共接口）');
     // 后台预热一次，使数据源健康状态与首屏数据立即可用（失败不影响服务监听）
     setTimeout(() => {
       getDashboard({}, false).catch(e => console.warn('预热未完成（不影响使用）：' + e.message));

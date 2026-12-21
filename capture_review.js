@@ -125,8 +125,8 @@ async function captureReview(opts) {
     await waitForHttp(port, 30000);
     const meta = await prewarmDashboard(port, 150000);
     if (meta) {
-      console.log('[截图] 数据预热完成：交易日 ' + (meta.poolDate || '—') +
-        ' · 快照 ' + (meta.quoteTick || '—') + ' · 耗时 ' + meta.elapsedMs + 'ms');
+      console.log('[快照] 数据准备完成：时点 ' + (meta.poolDate || '—') +
+        ' · 版本 ' + (meta.quoteTick || '—') + ' · 耗时 ' + meta.elapsedMs + 'ms');
     }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     if (fs.existsSync(out)) fs.unlinkSync(out);
@@ -141,13 +141,13 @@ async function captureReview(opts) {
 
 if (require.main === module) {
   captureReview().then(r => {
-    console.log('SHOT_OK ' + r.path + ' ' + r.size + ' bytes scale=' + r.scale);
+    console.log('SNAP_OK ' + r.path + ' ' + r.size + ' bytes scale=' + r.scale);
     if (r.meta && r.meta.poolDate) {
-      console.log('SHOT_DATE ' + r.meta.poolDate + ' quoteTick=' + (r.meta.quoteTick || '—') +
-        ' generatedAt=' + (r.meta.generatedAt || '—'));
+      console.log('SNAP_INFO ' + r.meta.poolDate + ' v=' + (r.meta.quoteTick || '—') +
+        ' at=' + (r.meta.generatedAt || '—'));
     }
   }).catch(e => {
-    console.error('SHOT_FAIL ' + (e && e.message || e));
+    console.error('SNAP_FAIL ' + (e && e.message || e));
     process.exit(1);
   });
 }
