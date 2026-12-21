@@ -240,6 +240,8 @@
     auction: null, auctionLoading: false, auctionError: null, auctionAt: 0,
     auctionOpts: { days: 10 }, auctionMethodOpen: false,
     ladderDate: null, ladderData: null, ladderDates: [], ladderLoading: false,     ladderKind: 'zt',
+    // 首板晋级潜力前5 的独立历史回看：与天梯日期互不干扰，单独拉 /api/ladder?date= 的 firstBoardPromotion
+    fppDate: null, fppData: null, fppLoading: false, fppErr: null,
     ladderMarks: ladderMarksLoad(),
     ladderRoleScope: ladderScopeLoad(),
     bleedStop: bleedStopLoad(),
@@ -841,10 +843,33 @@
 
   /* ── 首板晋级潜力前 5：次日 1 进 2 观察，挂在复盘区连板天梯下方 ── */
   function fppSectionHtml(fpp) {
+    // 独立历史回看：选了历史日则用 /api/ladder?date= 下发的该日 firstBoardPromotion，否则用当日实时数据
+    const fppIsHist = !!(S.fppDate && S.fppData && S.fppData.date === S.fppDate && S.fppData.firstBoardPromotion);
+    const fppLive = fpp;
+    if (fppIsHist) fpp = S.fppData.firstBoardPromotion;
+    const fppDates = (S.ladderDates && S.ladderDates.length) ? S.ladderDates : [];
+    const fppPoolDate = (fppLive && fppLive.date) || null;
+    // 与天梯同款日期下拉，但独立 id / 独立状态，切换只影响本模块。
+    // 实时态选中「当日实时」并从历史列表排除当日（最新交易日即当日），避免两个同义选项并列。
+    const fppDateSel =
+      '<select class="sel fpp-date-sel" id="fppDate" title="独立回看历史交易日的首板晋级潜力名单（不影响上方连板天梯日期）">' +
+      '<option value=""' + (fppIsHist ? '' : ' selected') + '>当日实时' +
+        (fppPoolDate ? '（' + E(String(fppPoolDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + '）' : '') + '</option>' +
+      fppDates.filter(x => fppIsHist || x.date !== fppPoolDate).map(x =>
+        '<option value="' + E(x.date) + '"' + (fppIsHist && x.date === S.fppDate ? ' selected' : '') + '>' +
+        E(String(x.date).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + '（' + x.count + ' 涨停）</option>').join('') +
+      '</select>';
+    const fppHistNote = fppIsHist
+      ? '<div class="note-box fpp-hist-note">历史回放：' + E(String(S.fppDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) +
+        ' 的首板候选（东财涨停池快照）。个股资金按该日东财历史日线资金流还原，题材/晋级率/角标按截至该日重算（无未来函数）；' +
+        '<b>人气榜、量比、板块资金无可靠历史快照源，不臆造、不计分</b>。这是已发生的历史，不是今日机会。</div>'
+      : '';
     if (!fpp || !fpp.list || !fpp.list.length) {
-      return '<div class="sec"><div class="sec-head"><h3>首板晋级潜力前 5</h3>' +
-        src('东方财富涨停池 / 主线题材 / 东财人气榜') + '</div>' +
-        '<div class="card empty">' + E((fpp && fpp.note) || '当日无符合口径的首板候选，暂不生成名单') + '</div></div>';
+      const fppMsg = S.fppLoading ? '正在载入 ' + E(String(S.fppDate).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')) + ' 的首板名单…'
+        : (S.fppErr ? '历史回看失败：' + E(S.fppErr) : ((fpp && fpp.note) || '当日无符合口径的首板候选，暂不生成名单'));
+      return '<div class="sec"><div class="sec-head"><h3>首板晋级潜力前 5</h3>' + fppDateSel +
+        src('东方财富涨停池 / 主线题材 / 东财人气榜') + '</div>' + fppHistNote +
+        '<div class="card empty">' + fppMsg + '</div></div>';
     }
     const dimColor = {};
     (fpp.dims || []).forEach(d => { dimColor[d.key] = d.color || '#2f6fd0'; });
@@ -918,7 +943,8 @@
     const rules = (fpp.method && fpp.method.rules || []).map(r =>
       '<b>' + E(r.name) + '</b>' + E(r.text)).join('<br>');
     return '<div class="sec fpp-sec"><div class="sec-head"><h3>首板晋级潜力前 5 <span class="fpp-head-sub">次日 1 进 2 观察 · 与当前主线共振</span></h3>' +
-      src('东方财富涨停池 / 主线题材与生命周期 / 东财人气榜 / 个股资金流 · ' + E(String(fpp.date || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'))) + '</div>' +
+      fppDateSel + src('东方财富涨停池 / 主线题材与生命周期 / 东财人气榜 / 个股资金流 · ' + E(String(fpp.date || '—').replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'))) + '</div>' +
+      fppHistNote +
       bar + '<div class="fpp-list">' + fpp.list.map(card).join('') + '</div>' +
       '<div class="note-box fpp-method"><b>' + E((fpp.method && fpp.method.title) || '评分口径与边界') + '</b><br>' + rules +
       '<br><b>免责：</b>' + E(fpp.note || '') +
@@ -1564,6 +1590,8 @@
     safeChart('chartLadder', ladderOpt, ladderItems);
     const lsel = $('ladderDate');
     if (lsel) lsel.onchange = e => loadLadderDate(e.target.value);
+    const fsel = $('fppDate');
+    if (fsel) fsel.onchange = e => loadFppDate(e.target.value);
     const tsel = $('themeDate');
     if (tsel) tsel.onchange = e => loadThemeDate(e.target.value);
     const tprev = $('themePrevDay'), tnext = $('themeNextDay');
@@ -1654,6 +1682,35 @@
       const j = await r.json();
       if (!j.error && j.dates) S.ladderDates = j.dates;
     } catch (e) { /* 日期列表非关键，失败则下拉只有当日 */ }
+  }
+
+  /** 首板晋级潜力前5 独立历史回看：空值回当日实时；历史日拉 /api/ladder?date= 的 firstBoardPromotion */
+  async function loadFppDate(d) {
+    d = String(d || '').replace(/\D/g, '').slice(0, 8);
+    if (!/^\d{8}$/.test(d)) {
+      S.fppDate = null; S.fppData = null; S.fppErr = null;
+      renderReview(S.data);
+      return;
+    }
+    S.fppDate = d;
+    S.fppLoading = true; S.fppErr = null;
+    renderReview(S.data);
+    try {
+      const r = await fetch('/api/ladder?date=' + encodeURIComponent(d), { cache: 'no-store' });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      if (!j.firstBoardPromotion) throw new Error('该日首板名单暂不可用');
+      S.fppData = j;
+      if (!S.ladderDates.length && j.dates) S.ladderDates = j.dates;
+    } catch (e) {
+      S.fppData = null;
+      S.fppErr = e.message;
+      $('alertBox').style.display = '';
+      $('alertBox').textContent = '首板历史回看加载失败：' + e.message;
+    } finally {
+      S.fppLoading = false;
+      renderReview(S.data);
+    }
   }
 
   /* ─────────────── 主线题材 · 历史回放 ─────────────── */

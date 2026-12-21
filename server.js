@@ -2807,9 +2807,10 @@ const server = http.createServer(async (req, res) => {
         date: wanted, source: thsReasons.source || null, count: thsReasons.count || 0,
         reason: thsReasons.reason || null, byCode: ladderReasonByCode
       };
-      let seedStat = null, seedMarks = {}, cumMarks = {}, dragonEdges = {};
+      let seedStat = null, seedMarks = {}, cumMarks = {}, dragonEdges = {}, seedFullForFpp = {};
       try {
         const seed = an.firstBoardSeedBacktest(histUpTo, dayPools, { asOf: wanted });
+        seedFullForFpp = seed; // 历史首板打分复用同一份回测（含 marks / tiers / baseRate）
         seedMarks = seed.marks || {};
         cumMarks = seed.cumMarks || {};
         seedStat = {
@@ -2920,6 +2921,60 @@ const server = http.createServer(async (req, res) => {
           klinePct: kPct, source, note
         };
       });
+      /* 历史首板晋级潜力前 5：与该日天梯同批涨停池、同口径题材/晋级率，尽量还原全部评分维度。
+         - 封板质量/成交额/换手/炸板/封单：直接用东财历史涨停池快照（dayPools.zt 已含这些字段）；
+         - 个股资金：用东财个股历史日线资金流 getFundHistory 按该日还原主力净额/占比；
+         - 题材晋级率/种子回测/连板角标：用截至该日的 histUpTo / seed / histEdge，杜绝未来函数；
+         - 量比 volRatio 与东财股吧人气榜无可靠历史快照源，历史回放不臆造，留空并由前端标注。 */
+      let histFpp = null;
+      try {
+        const hBoards = await ds.getSectorBoards().catch(() => ({ industry: [], concept: [] }));
+        const hPromoHistory = histUpTo;
+        const hIndustryPromo = an.themePromotionStats(hPromoHistory);
+        const hConceptPromo = Object.keys(conceptMap).length
+          ? an.themePromotionStats(hPromoHistory, x => conceptMap[x.code] || []) : null;
+        const hThemes = an.buildThemes(dayPools, hBoards, hIndustryPromo);
+        const hConceptBoards = { industry: hBoards.industry || [], concept: (hBoards.concept || []) };
+        const hConceptThemes = an.buildConceptThemes(dayPools, hConceptBoards, conceptMap, hConceptPromo);
+        // 首板候选资金：按该日从个股历史资金流还原（并发限流，仅首板票）
+        const hFirst = zt.filter(x => x && /^\d{6}$/.test(String(x.code || '')) &&
+          (Number(x.boards) || 1) === 1 && !/ST/i.test(String(x.name || '')));
+        const hFundRows = await limitedMap(hFirst, 6, async x => {
+          const fh = await ds.getFundHistory(x.code).catch(() => null);
+          const row = fh && Array.isArray(fh.rows)
+            ? fh.rows.find(r => String(r.date || '').replace(/\D/g, '') === String(wanted)) : null;
+          if (!row) return null;
+          // 东财日线资金流的 mainPct 是「主力净额 / 当日主力买入额」类的比率，取值可达 ±100，
+          // 与实时快照的「主力净额 / 成交额」口径不同。历史回放统一用 主力净额/成交额 重算，
+          // 与实时抽屉里 mainPct 的判定阈值（≥10% 强、≥3% 中）保持同一把尺子。
+          const amt = Number(x.amount) || 0;
+          const mainPct = amt > 0 ? +((row.main / amt) * 100).toFixed(2) : null;
+          return {
+            main: row.main, mainPct,
+            source: ((fh && fh.source) || '东方财富日线资金流') + '（主力净额/当日成交额重算占比）'
+          };
+        });
+        const hFundNow = {};
+        hFirst.forEach((x, i) => { if (hFundRows[i]) hFundNow[x.code] = hFundRows[i]; });
+        // 该日板块资金：东财板块资金流为实时快照，无可靠历史源，历史回放不臆造，留空。
+        const markedZtForFpp = zt.map(x => Object.assign({}, x, {
+          seedMark: seedMarks[x.code] || null,
+          cumRate: cumMarks[x.code] || null,
+          dragonEdge: dragonEdges[x.code] || null
+        }));
+        const hCtx = {
+          zt: markedZtForFpp,
+          themes: hThemes, conceptThemes: hConceptThemes,
+          boards: hBoards, conceptMap,
+          seed: seedFullForFpp, themePromo: { industry: hIndustryPromo, concept: hConceptPromo },
+          popularity: {}, fundNow: hFundNow, fundFlow: {},
+          poolDate: wanted, edgeStats: histEdge
+        };
+        histFpp = an.firstBoardPromotionPicks(hCtx);
+        histFpp.historical = true;
+        histFpp.unavailable = ['东财股吧人气榜（无历史快照，人气维度不计分）', '量比（历史涨停池无可靠字段）', '板块资金流（实时快照无历史源）'];
+        histFpp.note = '历史回放：名单与核心字段来自该日东财涨停池，个股资金来自东财历史日线资金流，题材/晋级率/角标均按截至该日重算（无未来函数）；人气榜、量比、板块资金无可靠历史快照源，不臆造、不计分。这是已发生的历史，不是今日机会。';
+      } catch (e) { console.warn('[ladder] 历史首板晋级潜力计算失败：' + e.message); }
       const markedZt = zt.map(x => Object.assign({}, x, {
         seedMark: seedMarks[x.code] || null,
         cumRate: cumMarks[x.code] || null,
@@ -2934,6 +2989,7 @@ const server = http.createServer(async (req, res) => {
           return { date: d, count: (row.zt || []).length, dtCount: (row.dt || []).length };
         }),
         zt: markedZt, zbCount: zb.length, dt, firstBoardSeed: seedStat,
+        firstBoardPromotion: histFpp,
         edgeStats: histEdge,
         conceptMap, ladderReasons,
         conceptMapNote: '历史概念龙头以同花顺当日涨停异动原因原文标签为准（' + (thsReasons.count || 0) + ' 只，' + (thsReasons.source || '暂不可用') + '，多标签按 + / 、 拆分，一股可属多概念）；仅当日无涨停原因的个股才用' + (conceptMapInfo.fallback ? '新浪当前概念成分（东财暂不可用，已降级）' : '东方财富当前概念成分') + '（' + (conceptMapInfo.boardCount || 0) + ' 个候选板块' + (conceptMapInfo.source ? '，' + conceptMapInfo.source : '') + '）兜底；若该日原因不可用，则仅保留当前成分口径，已如实标注。',
