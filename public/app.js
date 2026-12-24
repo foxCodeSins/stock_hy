@@ -113,6 +113,29 @@
   function edgeDaysSave() {
     try { localStorage.setItem(EDGE_DAYS_KEY, String(S.edgeDays)); } catch (e) { /* 隐私模式下忽略 */ }
   }
+  /* ── 历史连板接力情绪分析 · 日期区间与阈值配置（持久化到本机浏览器） ── */
+  const RELAY_CFG_KEY = 'stockhy_relay_sentiment_v1';
+  const RELAY_TH_DEFAULT = {
+    promoMin: 30, breakMax: 35, sealMin: 65, maxBoardMin: 4,
+    relayRetMin: 0, bigLossMax: 20, brokenFeedbackMin: -2, recentDays: 5
+  };
+  function relayCfgLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(RELAY_CFG_KEY) || 'null');
+      const th = Object.assign({}, RELAY_TH_DEFAULT);
+      if (o && typeof o === 'object') {
+        Object.keys(RELAY_TH_DEFAULT).forEach(k => {
+          const v = Number(o[k]);
+          if (Number.isFinite(v)) th[k] = v;
+        });
+      }
+      return { th, days: (o && Number(o.days)) || 60, start: (o && o.start) || '', end: (o && o.end) || '' };
+    } catch (e) { return { th: Object.assign({}, RELAY_TH_DEFAULT), days: 60, start: '', end: '' }; }
+  }
+  function relayCfgSave() {
+    try { localStorage.setItem(RELAY_CFG_KEY, JSON.stringify(Object.assign({ days: S.relay.days, start: S.relay.start, end: S.relay.end }, S.relay.th))); }
+    catch (e) { /* 隐私模式下忽略 */ }
+  }
   /* ── 自选股（localStorage，仅存代码+名称，行情一律实时拉取） ── */
   const WATCH_KEY = 'stockhy_watchlist_v1';
   function watchLoad() {
@@ -245,6 +268,7 @@
     ladderMarks: ladderMarksLoad(),
     ladderRoleScope: ladderScopeLoad(),
     bleedStop: bleedStopLoad(),
+    relay: Object.assign({ data: null, loading: false, error: '', req: 0, methodOpen: false }, relayCfgLoad()),
     themeHist: { date: '', dates: [], data: null, loading: false, error: null, req: 0 },
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
@@ -367,6 +391,7 @@
     loadBoards();
     initLadderDates();
     initThemeDates();
+    loadRelaySentiment();
     applyModuleCfg();
     const qs = new URLSearchParams(location.search);
     const initTab = qs.get('tab');
@@ -1571,6 +1596,7 @@
       fppSectionHtml(d.firstBoardPromotion) +
       fundHtml +
       (mailshot ? '' : prevLadderHtml) +
+      (mailshot ? '' : relaySentimentSectionHtml()) +
 
       '<div class="sec"><div class="sec-head"><h3>三、明日博弈焦点</h3><span class="src">依据：leader-game 涨停结构 + theme-lifecycle 阶段研判</span></div><div class="grid3">' + focus + '</div></div>' +
 
@@ -1637,6 +1663,7 @@
         renderReview(S.data);
       };
     });
+    bindRelayEvents();
   }
 
   /** 切换连板天梯交易日：拉历史涨停池，只重渲染复盘区 */
@@ -1710,6 +1737,202 @@
     } finally {
       S.fppLoading = false;
       renderReview(S.data);
+    }
+  }
+
+  /* ─────────────── 历史连板接力情绪分析（复盘计划页卡片） ─────────────── */
+  const rsPct = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v))) ? '—' : Number(v).toFixed(d === undefined ? 1 : d) + '%';
+  const rsRetTxt = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v))) ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(d === undefined ? 2 : d) + '%';
+  const rsRet = (v, d) => {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '<span class="flat">—</span>';
+    const n = Number(v);
+    return '<span class="' + (n > 0 ? 'up' : n < 0 ? 'down' : 'flat') + '">' + rsRetTxt(n, d) + '</span>';
+  };
+  const rsRateCls = (v, th, dir) => {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'flat';
+    const good = dir === 'up' ? Number(v) >= th : Number(v) <= th;
+    return dir === 'up' ? (good ? 'up' : 'down') : (good ? 'down' : 'up');
+  };
+  const rsRatingCls = r => r === '适合' ? 'good' : r === '谨慎' ? 'warn' : r === '不适合' ? 'bad' : 'none';
+
+  function relaySentimentSectionHtml() {
+    const R = S.relay, r = R.data, th = R.th;
+    const thInputs = [
+      ['promoMin', '晋级≥', '%', 30], ['breakMax', '炸板≤', '%', 35], ['sealMin', '封板≥', '%', 65],
+      ['maxBoardMin', '最高板≥', '板', 4], ['relayRetMin', '接力收益≥', '%', 0],
+      ['bigLossMax', '大面≤', '%', 20], ['brokenFeedbackMin', '断板反馈≥', '%', -2], ['recentDays', '窗口', '日', 5]
+    ].map(([k, label, unit, def]) =>
+      '<label class="rs-th-item" title="' + E(label) + '阈值（默认 ' + def + unit + '）">' + E(label) +
+      '<input type="number" data-rs-th="' + k + '" value="' + E(th[k]) + '" step="0.5">' + E(unit) + '</label>').join('');
+
+    if (R.loading && !r) {
+      return '<div class="sec rs-sec"><div class="sec-head"><h3>历史连板接力情绪分析 <span class="rs-head-sub">次日接力适配度评估</span></h3></div>' +
+        '<div class="card pad"><div class="empty">正在汇总历史涨停 / 炸板池与真实日K，计算连板接力情绪…</div></div></div>';
+    }
+    if (R.error && !r) {
+      return '<div class="sec rs-sec"><div class="sec-head"><h3>历史连板接力情绪分析</h3></div>' +
+        '<div class="card pad"><div class="empty">加载失败：' + E(R.error) +
+        ' <button id="rsRetry" class="link-btn">重试</button></div></div></div>';
+    }
+    if (!r || !r.rows || !r.rows.length) {
+      return '<div class="sec rs-sec"><div class="sec-head"><h3>历史连板接力情绪分析</h3></div>' +
+        '<div class="card pad"><div class="empty">历史涨停池暂不可用</div></div></div>';
+    }
+
+    const sm = r.summary || {}, tr = r.trend || {}, le = r.lossEffect || {};
+    const rating = r.rating || '数据不足';
+    const reasons = (r.reasons || []).map(x => '<li class="rs-reason ' + (x.tone === 'bad' ? 'bad' : x.tone === 'warn' ? 'warn' : (x.passed === false ? 'warn' : 'good')) + '">' + E(x.text) + '</li>').join('');
+    const kpis = [
+      { label: '连板晋级率(≥2板)', val: rsPct(sm.promoLb && sm.promoLb.rate), cls: rsRateCls(sm.promoLb && sm.promoLb.rate, th.promoMin, 'up'), sub: '样本 n=' + ((sm.promoLb && sm.promoLb.n) || 0) + ' · 1进2 ' + rsPct(sm.promo1to2 && sm.promo1to2.rate) },
+      { label: '炸板率', val: rsPct(sm.breakRate), cls: rsRateCls(sm.breakRate, th.breakMax, 'down'), sub: '封板率 ' + rsPct(sm.sealRate) + ' · 日内开板率 ' + rsPct(sm.openRate) },
+      { label: '最高连板高度', val: sm.maxBoards === null || sm.maxBoards === undefined ? '—' : sm.maxBoards + ' 板', cls: '', sub: '阈值 ≥' + th.maxBoardMin + ' 板 · 近' + (tr.recentDays || 0) + '日' },
+      { label: '断板后次日反馈', val: rsRet(sm.brokenAvgRet), cls: '', sub: '大面率 ' + rsPct(sm.brokenBigLossRate) + ' · 近似跌停 ' + rsPct(sm.brokenLimitDownRate) },
+      { label: '接力平均收益', val: rsRet(sm.relayOpen && sm.relayOpen.avgRet), cls: '', sub: '开盘买→D+2收盘卖 · n=' + ((sm.relayOpen && sm.relayOpen.n) || 0) },
+      { label: '接力胜率 / 大面率', val: rsPct(sm.relayOpen && sm.relayOpen.winRate) + ' / ' + rsPct(sm.relayOpen && sm.relayOpen.bigLossRate), cls: '', sub: '盈亏比 ' + (sm.relayOpen && sm.relayOpen.payoff !== null && sm.relayOpen.payoff !== undefined ? sm.relayOpen.payoff : '—') + ' · 盈利因子 ' + (sm.relayOpen && sm.relayOpen.profitFactor !== null && sm.relayOpen.profitFactor !== undefined ? sm.relayOpen.profitFactor : '—') },
+      { label: '亏钱效应', val: (le.level || '—') + (le.score !== null && le.score !== undefined ? ' (' + le.score + ')' : ''), cls: le.level === '强' ? 'up' : le.level === '中' ? 'warn' : 'down', sub: '连续亏损 ' + (r.consecutiveLossDays || 0) + ' 日 · 打板对照 ' + rsRetTxt(sm.relayBoard && sm.relayBoard.avgRet) }
+    ].map(k => '<div class="rs-kpi"><span>' + E(k.label) + '</span><b class="' + E(k.cls) + '">' + k.val + '</b><i>' + E(k.sub) + '</i></div>').join('');
+
+    const trendItems = [
+      ['连板晋级率', tr.deltaPromoLb, 'pp'], ['炸板率', tr.deltaBreakRate, 'pp'],
+      ['接力平均收益', tr.deltaRelayRet, 'pp'], ['断板后反馈', tr.deltaBrokenRet, 'pp'],
+      ['最高连板', tr.deltaMaxBoards, '板']
+    ].map(([label, v, unit]) => {
+      const s = v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v + ' ' + unit;
+      const c = v === null || v === undefined ? 'flat' : (v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
+      return '<span class="rs-trend-chip" title="' + E(label) + '：近' + (tr.recentDays || 0) + '日 相对 前' + (tr.prevDays || 0) + '日">' + E(label) + ' <b class="' + c + '">' + E(s) + '</b></span>';
+    }).join('');
+
+    const tableRows = (r.rows || []).map(x => {
+      const rt = x.relayOpen || {};
+      return '<tr' + (x.hasNext ? '' : ' class="rs-row-pending"') + '>' +
+        '<td class="rs-date">' + E(fmtDate(x.date)) + '</td>' +
+        '<td>' + x.ztCount + ' / ' + (x.hasZb ? x.zbCount : '—') + '</td>' +
+        '<td class="' + rsRateCls(x.breakRate, th.breakMax, 'down') + '">' + rsPct(x.breakRate) + '</td>' +
+        '<td class="' + rsRateCls(x.sealRate, th.sealMin, 'up') + '">' + rsPct(x.sealRate) + '</td>' +
+        '<td>' + rsPct(x.openRate) + '</td>' +
+        '<td class="' + rsRateCls(x.promoLb && x.promoLb.rate, th.promoMin, 'up') + '">' + rsPct(x.promoLb && x.promoLb.rate) + '<i class="rs-n">' + (x.promoLb ? '(' + x.promoLb.n + ')' : '') + '</i></td>' +
+        '<td>' + rsPct(x.promo1to2 && x.promo1to2.rate) + '</td>' +
+        '<td>' + (x.maxBoards || 0) + '板' + (x.gap ? ' <i class="rs-gap" title="梯队存在断层">断</i>' : '') + '</td>' +
+        '<td>' + rsRet(x.brokenAvgRet) + '<i class="rs-n">(' + (x.brokenN || 0) + ')</i></td>' +
+        '<td>' + rsRet(rt.avgRet) + '<i class="rs-n">(' + (rt.n || 0) + ')</i></td>' +
+        '<td class="' + rsRateCls(rt.bigLossRate, th.bigLossMax, 'down') + '">' + rsPct(rt.bigLossRate) + '</td>' +
+        '<td><span class="rs-day-tag ' + rsRatingCls(x.dayRating) + '">' + E(x.dayRating || '—') + '</span></td>' +
+        '</tr>';
+    }).join('');
+
+    const m = r.method || {};
+    const methodHtml = '<div class="note-box rs-method" style="display:' + (R.methodOpen ? '' : 'none') + '">' +
+      '<b>' + E(m.title || '输入字段 / 数据口径 / 风险提示') + '</b>' +
+      '<h5>所需输入字段</h5><ol class="tight">' + (m.requiredFields || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ol>' +
+      '<h5>数据口径</h5><ol class="tight">' + (m.caliber || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ol>' +
+      '<h5>风险提示</h5><ul class="tight">' + (m.risks || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' +
+      '<div class="small muted">数据窗口：' + E(r.source || '—') + '；有效交易日 ' + (r.availableDates || []).length + ' 日（当前区间 ' + r.datesCount + ' 日）；日K覆盖 ' + (r.klineCoverage || 0) + ' 只连板候选。' + E(r.klineNote || '') + '</div></div>';
+
+    return '<div class="sec rs-sec"><div class="sec-head"><h3>历史连板接力情绪分析 <span class="rs-head-sub">连板接力频繁炸板 / 亏损 · 次日是否适合继续接力</span></h3>' +
+      src('东方财富涨停/炸板池 + 同花顺历史回补 + 腾讯真实日K · 窗口 ' + E(fmtDate(tr.recentRange || r.start)) + (tr.prevRange ? '（对照 ' + E(fmtDate(tr.prevRange)) + '）' : '')) +
+      '</div><div class="card pad rs-card">' +
+      '<div class="rs-controls">' +
+      '<div class="rs-ctrl-row"><span class="rs-ctrl-cap">日期区间</span>' +
+      '<input type="date" id="rsStart" class="rs-date-in" value="' + E(fmtDate(R.start)) + '" title="区间起始交易日">' +
+      '<span class="muted">—</span><input type="date" id="rsEnd" class="rs-date-in" value="' + E(fmtDate(R.end)) + '" title="区间结束交易日">' +
+      '<span class="rs-quick">' + [[5, '近5日'], [10, '近10日'], [20, '近20日'], [0, '全部90日']].map(([n, label]) =>
+        '<button type="button" class="rs-qbtn" data-rs-days="' + n + '">' + label + '</button>').join('') + '</span></div>' +
+      '<div class="rs-ctrl-row"><span class="rs-ctrl-cap">阈值配置</span><div class="rs-th-list">' + thInputs + '</div>' +
+      '<button type="button" id="rsApply" class="btn btn-primary rs-apply">应用并重算</button>' +
+      '<button type="button" id="rsReset" class="link-btn">恢复默认</button></div></div>' +
+      (R.loading ? '<div class="rs-loading">正在按新区间 / 阈值重算…</div>' : '') +
+      (R.error ? '<div class="veto">重算失败：' + E(R.error) + '</div>' : '') +
+      '<div class="rs-verdict rs-v-' + rsRatingCls(rating) + '">' +
+      '<div class="rs-v-head"><span class="rs-v-label">次日接力适配度</span><b class="rs-v-badge">' + E(rating) + '</b>' +
+      '<span class="rs-v-score">评分 ' + (r.score === null || r.score === undefined ? '—' : r.score) + ' / 100</span>' +
+      '<span class="rs-v-meta">评估基准：近 ' + (tr.recentDays || 0) + ' 个有完整次日结果的交易日 ' + E(fmtDate(tr.recentRange || '')) + '</span></div>' +
+      '<div class="rs-v-body"><div class="rs-v-reasons-cap">主要判断依据</div><ul class="rs-reasons">' + (reasons || '<li>样本不足，暂无可靠依据</li>') + '</ul></div></div>' +
+      '<div class="rs-kpis">' + kpis + '</div>' +
+      '<div class="rs-block"><div class="rs-block-head"><h4>趋势变化 <span class="muted small">近' + (tr.recentDays || 0) + '日 vs 前' + (tr.prevDays || 0) + '日 · 炸板率仅东财近约15日有值，回补日留空</span></h4><div class="rs-trend-chips">' + trendItems + '</div></div>' +
+      '<div id="rsChart" class="rs-chart"></div></div>' +
+      '<div class="rs-block"><div class="rs-block-head"><h4>历史情绪汇总表 <span class="muted small">共 ' + (r.rows || []).length + ' 个交易日 · 按日期倒序 · 当日情绪为事后评估</span></h4></div>' +
+      '<div class="rs-table-wrap"><table class="rs-table"><thead><tr>' +
+      '<th>日期</th><th title="涨停池 / 炸板池家数">涨停/炸板</th><th title="炸板池÷(涨停+炸板)，仅东财口径日">炸板率</th><th title="1−炸板率">封板率</th>' +
+      '<th title="涨停股中日内开板次数>0 的占比，覆盖全部回补日">日内开板率</th><th title="≥2板个股次日继续涨停比例">连板晋级率</th><th title="首板次日晋级2板比例">1进2</th>' +
+      '<th title="当日最高连板与梯队断层">最高板</th><th title="断板个股次日收盘涨跌幅均值">断板反馈</th><th title="D+1开盘买→D+2收盘卖，扣费0.09%">接力收益</th><th title="接力收益≤-5% 占比">大面率</th><th>当日情绪</th>' +
+      '</tr></thead><tbody>' + tableRows + '</tbody></table></div></div>' +
+      '<div class="rs-method-toggle"><button type="button" id="rsMethodBtn" class="link-btn">' + (R.methodOpen ? '收起' : '展开') + ' · 所需输入字段 / 数据口径 / 风险提示</button></div>' +
+      methodHtml + '</div></div>';
+  }
+
+  function bindRelayEvents() {
+    const R = S.relay;
+    const applyBtn = $('rsApply');
+    if (applyBtn) applyBtn.onclick = () => {
+      R.start = ($('rsStart').value || '').replace(/\D/g, '');
+      R.end = ($('rsEnd').value || '').replace(/\D/g, '');
+      $('pane-review').querySelectorAll('[data-rs-th]').forEach(inp => {
+        const v = Number(inp.value);
+        if (Number.isFinite(v)) R.th[inp.dataset.rsTh] = v;
+      });
+      relayCfgSave();
+      loadRelaySentiment();
+    };
+    const resetBtn = $('rsReset');
+    if (resetBtn) resetBtn.onclick = () => {
+      R.th = Object.assign({}, RELAY_TH_DEFAULT); R.start = ''; R.end = ''; R.days = 60;
+      relayCfgSave(); loadRelaySentiment();
+    };
+    const retryBtn = $('rsRetry');
+    if (retryBtn) retryBtn.onclick = () => loadRelaySentiment();
+    const methodBtn = $('rsMethodBtn');
+    if (methodBtn) methodBtn.onclick = () => { R.methodOpen = !R.methodOpen; renderReview(S.data); };
+    $('pane-review').querySelectorAll('[data-rs-days]').forEach(btn => {
+      btn.onclick = () => {
+        const n = Number(btn.dataset.rsDays), dates = (R.data && R.data.availableDates) || [];
+        R.days = n === 0 ? 90 : 60;
+        R.start = n === 0 ? '' : (dates[Math.min(n - 1, dates.length - 1)] || '');
+        R.end = n === 0 ? '' : (dates[0] || '');
+        relayCfgSave(); loadRelaySentiment();
+      };
+    });
+    const r = R.data;
+    if (!r || !r.rows) return;
+    const chartRows = (r.rows || []).filter(x => x.hasNext).slice().reverse();
+    safeChart('rsChart', {
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['连板晋级率', '炸板率', '接力平均收益', '最高连板'], top: 0, textStyle: { fontSize: 10 } },
+      grid: { left: 42, right: 76, top: 30, bottom: 26 },
+      xAxis: { type: 'category', data: chartRows.map(x => fmtDate(x.date)), ...AXIS },
+      yAxis: [
+        { type: 'value', name: '率%', min: 0, max: 100, ...AXIS },
+        { type: 'value', name: '板', minInterval: 1, ...AXIS, splitLine: { show: false } },
+        { type: 'value', name: '收益%', ...AXIS, splitLine: { show: false }, offset: 44 }
+      ],
+      series: [
+        { name: '连板晋级率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 4, data: chartRows.map(x => x.promoLb ? x.promoLb.rate : null), lineStyle: { color: '#d92b2b', width: 2 }, itemStyle: { color: '#d92b2b' }, connectNulls: true },
+        { name: '炸板率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 4, data: chartRows.map(x => x.breakRate), lineStyle: { color: '#f08c00', width: 2, type: 'dashed' }, itemStyle: { color: '#f08c00' }, connectNulls: true },
+        { name: '接力平均收益', type: 'bar', yAxisIndex: 2, barMaxWidth: 14, data: chartRows.map(x => ({ value: x.relayOpen ? x.relayOpen.avgRet : null, itemStyle: { color: (x.relayOpen && x.relayOpen.avgRet) >= 0 ? '#f3a6a6' : '#8ed3b5' } })) },
+        { name: '最高连板', type: 'line', yAxisIndex: 1, step: 'end', symbol: 'none', data: chartRows.map(x => x.maxBoards), lineStyle: { color: '#7c4dff', type: 'dotted', width: 1.8 }, itemStyle: { color: '#7c4dff' } }
+      ]
+    }, chartRows.map(x => ({ name: fmtDate(x.date), value: (x.promoLb && x.promoLb.rate) || 0, label: rsPct(x.promoLb && x.promoLb.rate), color: '#d92b2b' })));
+  }
+
+  /** 拉取历史连板接力情绪分析数据（按当前日期区间与阈值） */
+  async function loadRelaySentiment() {
+    const R = S.relay, req = ++R.req;
+    R.loading = true; R.error = '';
+    if (S.data && S.tab === 'review') renderReview(S.data);
+    const params = new URLSearchParams({ days: String(R.days) });
+    Object.keys(RELAY_TH_DEFAULT).forEach(k => params.set(k, String(R.th[k])));
+    if (R.start) params.set('start', String(R.start).replace(/\D/g, ''));
+    if (R.end) params.set('end', String(R.end).replace(/\D/g, ''));
+    try {
+      const resp = await fetch('/api/relay-sentiment?' + params.toString(), { cache: 'no-store' });
+      const j = await resp.json();
+      if (j.error) throw new Error(j.error);
+      if (req !== R.req) return;
+      R.data = j;
+    } catch (e) {
+      if (req !== R.req) return;
+      R.error = e && e.message ? e.message : String(e);
+    } finally {
+      if (req === R.req) { R.loading = false; if (S.data && S.tab === 'review') renderReview(S.data); }
     }
   }
 
