@@ -1,7 +1,7 @@
 {
   "meta": {
-    "generatedAt": "2026-12-24T00:42:54.848Z",
-    "elapsedMs": 9491,
+    "generatedAt": "2026-12-24T01:05:56.437Z",
+    "elapsedMs": 4993,
     "lastClosedTradeDate": "2026-12-23",
     "dateRange": [
       "2026-08-17",
@@ -41,19 +41,11 @@
       "validation": "东方财富涨停池（近15日交叉校验）",
       "kline": "腾讯前复权日K（降级新浪不复权）",
       "klineSources": {
-        "腾讯 web.ifzq 前复权日K": 114
+        "新浪财经日K(不复权·备用)": 114
       }
     },
     "sourceValidity": {
       "emVsThs": [
-        {
-          "date": "20261203",
-          "emCount": 88,
-          "thsCount": 87,
-          "intersection": 87,
-          "consecutiveSamples": 73,
-          "boardsMatch": 73
-        },
         {
           "date": "20261204",
           "emCount": 37,
@@ -91,8 +83,8 @@
           "emCount": 59,
           "thsCount": 59,
           "intersection": 59,
-          "consecutiveSamples": 51,
-          "boardsMatch": 51
+          "consecutiveSamples": 50,
+          "boardsMatch": 50
         },
         {
           "date": "20261211",
@@ -107,8 +99,8 @@
           "emCount": 50,
           "thsCount": 50,
           "intersection": 50,
-          "consecutiveSamples": 44,
-          "boardsMatch": 42
+          "consecutiveSamples": 45,
+          "boardsMatch": 45
         },
         {
           "date": "20261215",
@@ -147,14 +139,14 @@
           "emCount": 86,
           "thsCount": 86,
           "intersection": 86,
-          "consecutiveSamples": 80,
-          "boardsMatch": 80
+          "consecutiveSamples": 82,
+          "boardsMatch": 82
         },
         {
           "date": "20261222",
           "emCount": 32,
           "thsCount": 31,
-          "intersection": 30,
+          "intersection": 31,
           "consecutiveSamples": 29,
           "boardsMatch": 29
         },
@@ -5244,7 +5236,7 @@
       "ladderStr": "4板×2 / 3板×7 / 2板×3 / 1板×39",
       "buyDate": "20260924",
       "rejectReason": "B日开盘即涨停（不可保证成交）",
-      "gapPct": 10.09
+      "gapPct": 10
     },
     {
       "date": "20260924",
@@ -5621,7 +5613,7 @@
       "ladderStr": "4板×1 / 3板×6 / 2板×8 / 1板×40",
       "buyDate": "20261027",
       "rejectReason": "B日高开>7%（放弃接力）",
-      "gapPct": 7.2
+      "gapPct": 7.19
     },
     {
       "date": "20261026",
@@ -8425,9 +8417,9 @@
       "industry": "词元出海",
       "floatCap": 121.61,
       "signalHash": "cef8c63951ab8588",
-      "dClose": 56.122,
-      "limitUpB": 61.73,
-      "gapPct": 6.91,
+      "dClose": 56.14,
+      "limitUpB": 61.75,
+      "gapPct": 6.88,
       "buyPrice": 60,
       "stopPrice": 57,
       "rules": {
@@ -13462,9 +13454,9 @@
           "industry": "词元出海",
           "floatCap": 121.61,
           "signalHash": "cef8c63951ab8588",
-          "dClose": 56.122,
-          "limitUpB": 61.73,
-          "gapPct": 6.91,
+          "dClose": 56.14,
+          "limitUpB": 61.75,
+          "gapPct": 6.88,
           "buyPrice": 60,
           "stopPrice": 57,
           "rules": {
@@ -18510,9 +18502,9 @@
           "industry": "词元出海",
           "floatCap": 121.61,
           "signalHash": "cef8c63951ab8588",
-          "dClose": 56.122,
-          "limitUpB": 61.73,
-          "gapPct": 6.91,
+          "dClose": 56.14,
+          "limitUpB": 61.75,
+          "gapPct": 6.88,
           "buyPrice": 60,
           "stopPrice": 57,
           "rules": {
@@ -23330,9 +23322,9 @@
           "industry": "词元出海",
           "floatCap": 121.61,
           "signalHash": "cef8c63951ab8588",
-          "dClose": 56.122,
-          "limitUpB": 61.73,
-          "gapPct": 6.91,
+          "dClose": 56.14,
+          "limitUpB": 61.75,
+          "gapPct": 6.88,
           "buyPrice": 60,
           "stopPrice": 57,
           "rules": {
