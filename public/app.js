@@ -1596,7 +1596,7 @@
       fppSectionHtml(d.firstBoardPromotion) +
       fundHtml +
       (mailshot ? '' : prevLadderHtml) +
-      (mailshot ? '' : relaySentimentSectionHtml()) +
+      relaySentimentSectionHtml() +
 
       '<div class="sec"><div class="sec-head"><h3>三、明日博弈焦点</h3><span class="src">依据：leader-game 涨停结构 + theme-lifecycle 阶段研判</span></div><div class="grid3">' + focus + '</div></div>' +
 

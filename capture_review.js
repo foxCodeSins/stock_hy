@@ -171,21 +171,23 @@ async function runChrome(chrome, url, png, scale) {
       { width: 1280, height: 4200, deviceScaleFactor: scale, mobile: false }, sessionId);
     await cmd('Page.navigate', { url }, sessionId);
 
-    // 等真实数据渲染完成：loading 遮罩消失且复盘各章节都已生成
-    const probe = "(()=>{const ld=document.querySelector('#loading'),f=document.querySelector('.fpp-sec');return {" +
+    // 等真实数据渲染完成：loading 遮罩消失、复盘各章节和「历史连板接力情绪分析」卡片都已加载
+    const probe = "(()=>{const ld=document.querySelector('#loading'),f=document.querySelector('.fpp-sec'),rs=document.querySelector('.rs-verdict');return {" +
       "ready:document.readyState,loading:!!(ld&&getComputedStyle(ld).display!=='none')," +
       "h:document.documentElement.scrollHeight,secs:document.querySelectorAll('.sec').length," +
       "fpp:!!f,fppBottom:f?Math.round(f.getBoundingClientRect().bottom+scrollY):null," +
-      "cards:document.querySelectorAll('.fpp-card').length}})()";
+      "cards:document.querySelectorAll('.fpp-card').length," +
+      "rs:!!rs,rsBottom:rs?Math.round(rs.closest('.rs-sec').getBoundingClientRect().bottom+scrollY):null," +
+      "rsRating:rs?rs.querySelector('.rs-v-badge')?.innerText:null}})()";
     let st = null;
-    const waitDeadline = Date.now() + 90000;
+    const waitDeadline = Date.now() + 120000;
     while (Date.now() < waitDeadline) {
       const r = await cmd('Runtime.evaluate', { expression: probe, returnByValue: true }, sessionId);
       const v = r.result && r.result.value;
-      if (v && v.ready === 'complete' && !v.loading && v.secs >= 5) { st = v; break; }
+      if (v && v.ready === 'complete' && !v.loading && v.secs >= 5 && v.rs) { st = v; break; }
       await sleep(500);
     }
-    if (!st) throw new Error('页面渲染超时');
+    if (!st) throw new Error('页面渲染超时（含历史接力情绪卡片）');
     await sleep(800); // 等图表/字体等布局稳定后再测高度
     const h2 = await cmd('Runtime.evaluate',
       { expression: 'document.documentElement.scrollHeight', returnByValue: true }, sessionId);
@@ -208,10 +210,14 @@ async function runChrome(chrome, url, png, scale) {
     if (st.fpp && st.fppBottom !== null && st.fppBottom > shotH - 16) {
       throw new Error('末段模块超出截图范围：底部 ' + st.fppBottom + ' > ' + (shotH - 16));
     }
+    if (st.rs && st.rsBottom !== null && st.rsBottom > shotH - 16) {
+      throw new Error('历史接力情绪卡片超出截图范围：底部 ' + st.rsBottom + ' > ' + (shotH - 16));
+    }
     fs.writeFileSync(png, buf);
     return {
       size: buf.length, width: dim.w, height: dim.h, pageHeight: contentH,
-      fpp: st.fpp, fppBottom: st.fppBottom, cards: st.cards
+      fpp: st.fpp, fppBottom: st.fppBottom, cards: st.cards,
+      rs: st.rs, rsBottom: st.rsBottom, rsRating: st.rsRating
     };
   } finally {
     try { if (ws) ws.close(); } catch (e) { /* 已关闭 */ }
@@ -249,11 +255,13 @@ async function captureReview(opts) {
     const shot = await runChrome(chrome, url, out, scale);
     console.log('[快照] 已生成：' + shot.width + '×' + shot.height + ' · 页面高 ' + shot.pageHeight +
       ' · 末段模块 ' + (shot.fpp ? '已包含（' + shot.cards + ' 项，底部 ' + shot.fppBottom + '）' : '未出现') +
+      ' · 接力情绪 ' + (shot.rs ? '已包含（' + shot.rsRating + '，底部 ' + shot.rsBottom + '）' : '未出现') +
       ' · ' + shot.size + ' bytes');
     return {
       path: out, size: shot.size, scale, meta,
       width: shot.width, height: shot.height, pageHeight: shot.pageHeight,
-      fpp: shot.fpp, fppBottom: shot.fppBottom, cards: shot.cards
+      fpp: shot.fpp, fppBottom: shot.fppBottom, cards: shot.cards,
+      rs: shot.rs, rsBottom: shot.rsBottom, rsRating: shot.rsRating
     };
   } finally {
     try { srv.kill(); } catch (e) { /* 已退出 */ }
