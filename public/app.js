@@ -136,6 +136,33 @@
     try { localStorage.setItem(RELAY_CFG_KEY, JSON.stringify(Object.assign({ days: S.relay.days, start: S.relay.start, end: S.relay.end }, S.relay.th))); }
     catch (e) { /* 隐私模式下忽略 */ }
   }
+  /* ── 龙头股低吸 / 低开买入回测 · 策略参数配置（持久化到本机浏览器） ── */
+  const LDIP_CFG_KEY = 'stockhy_leader_dip_v1';
+  const LDIP_DEFAULT = {
+    pool: 'top3', mode: 'both', sell: 'c2', openMin: -6, openMax: -1,
+    dipPct: -2, stopPct: -5, maxOpenPct: 5, start: '', end: '', days: 60
+  };
+  function ldipCfgLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LDIP_CFG_KEY) || 'null');
+      const cfg = Object.assign({}, LDIP_DEFAULT);
+      if (o && typeof o === 'object') {
+        Object.keys(LDIP_DEFAULT).forEach(k => {
+          if (k === 'pool' || k === 'mode' || k === 'sell' || k === 'start' || k === 'end') {
+            if (o[k] !== undefined && o[k] !== null) cfg[k] = String(o[k]);
+          } else {
+            const v = Number(o[k]);
+            if (Number.isFinite(v)) cfg[k] = v;
+          }
+        });
+      }
+      return cfg;
+    } catch (e) { return Object.assign({}, LDIP_DEFAULT); }
+  }
+  function ldipCfgSave() {
+    try { localStorage.setItem(LDIP_CFG_KEY, JSON.stringify(S.ldip.cfg)); }
+    catch (e) { /* 隐私模式下忽略 */ }
+  }
   /* ── 自选股（localStorage，仅存代码+名称，行情一律实时拉取） ── */
   const WATCH_KEY = 'stockhy_watchlist_v1';
   function watchLoad() {
@@ -269,6 +296,7 @@
     ladderRoleScope: ladderScopeLoad(),
     bleedStop: bleedStopLoad(),
     relay: Object.assign({ data: null, loading: false, error: '', req: 0, methodOpen: false }, relayCfgLoad()),
+    ldip: { cfg: ldipCfgLoad(), data: null, loading: false, error: '', req: 0, methodOpen: false },
     themeHist: { date: '', dates: [], data: null, loading: false, error: null, req: 0 },
     predict: null, predictLoading: false, predictOpts: { date: '' }, predictMethodOpen: false,
     news: null, newsLoading: false, newsError: null, newsAt: 0, newsSince: null,
@@ -392,6 +420,7 @@
     initLadderDates();
     initThemeDates();
     loadRelaySentiment();
+    loadLeaderDip();
     applyModuleCfg();
     const qs = new URLSearchParams(location.search);
     const initTab = qs.get('tab');
@@ -1597,6 +1626,7 @@
       fundHtml +
       (mailshot ? '' : prevLadderHtml) +
       relaySentimentSectionHtml() +
+      leaderDipSectionHtml() +
 
       '<div class="sec"><div class="sec-head"><h3>三、明日博弈焦点</h3><span class="src">依据：leader-game 涨停结构 + theme-lifecycle 阶段研判</span></div><div class="grid3">' + focus + '</div></div>' +
 
@@ -1664,6 +1694,7 @@
       };
     });
     bindRelayEvents();
+    bindLeaderDipEvents();
   }
 
   /** 切换连板天梯交易日：拉历史涨停池，只重渲染复盘区 */
@@ -1895,6 +1926,7 @@
     if (!r || !r.rows) return;
     const chartRows = (r.rows || []).filter(x => x.hasNext).slice().reverse();
     safeChart('rsChart', {
+      animation: false,
       tooltip: { trigger: 'axis' },
       legend: { data: ['连板晋级率', '炸板率', '接力平均收益', '最高连板'], top: 0, textStyle: { fontSize: 10 } },
       grid: { left: 42, right: 76, top: 30, bottom: 26 },
@@ -1932,7 +1964,196 @@
       if (req !== R.req) return;
       R.error = e && e.message ? e.message : String(e);
     } finally {
-      if (req === R.req) { R.loading = false; if (S.data && S.tab === 'review') renderReview(S.data); }
+      if (req === R.req) {
+        R.loading = false;
+        if (S.data && S.tab === 'review') renderReview(S.data);
+        // 接力阈值 / 区间变化时，低吸对照卡片的分档基准也需同步（首次加载由 init 单独触发，不重复请求）
+        if (S.ldip.data) loadLeaderDip();
+      }
+    }
+  }
+
+  /* ─────────────── 龙头股低吸 / 低开买入回测（复盘计划页对照卡片） ─────────────── */
+  function leaderDipSectionHtml() {
+    const L = S.ldip, r = L.data, c = L.cfg;
+    const poolSel = [['top3', '前 3 龙头'], ['top5', '前 5 龙头'], ['space', '空间板（并列最高）'], ['allLb', '全部 ≥2 板']]
+      .map(([v, t]) => '<option value="' + v + '"' + (c.pool === v ? ' selected' : '') + '>' + t + '</option>').join('');
+    const modeSel = [['both', '两者对照'], ['lowOpen', '仅低开买入'], ['dip', '仅回踩低吸']]
+      .map(([v, t]) => '<option value="' + v + '"' + (c.mode === v ? ' selected' : '') + '>' + t + '</option>').join('');
+    const sellSel = [['c2', 'D+2 收盘卖'], ['o2', 'D+2 开盘卖']]
+      .map(([v, t]) => '<option value="' + v + '"' + (c.sell === v ? ' selected' : '') + '>' + t + '</option>').join('');
+    const controls = '<div class="ldip-controls">' +
+      '<div class="rs-ctrl-row"><span class="rs-ctrl-cap">龙头范围</span>' +
+      '<select id="ldipPool" class="sel">' + poolSel + '</select>' +
+      '<select id="ldipMode" class="sel">' + modeSel + '</select>' +
+      '<select id="ldipSell" class="sel">' + sellSel + '</select>' +
+      '<span class="rs-ctrl-cap" style="margin-left:6px">区间</span>' +
+      '<input type="date" id="ldipStart" class="rs-date-in" value="' + E(fmtDate(c.start)) + '">' +
+      '<span class="muted">—</span><input type="date" id="ldipEnd" class="rs-date-in" value="' + E(fmtDate(c.end)) + '">' +
+      '<span class="rs-quick">' + [[5, '近5日'], [10, '近10日'], [20, '近20日'], [0, '全部90日']].map(([n, label]) =>
+        '<button type="button" class="rs-qbtn" data-ldip-days="' + n + '">' + label + '</button>').join('') + '</span></div>' +
+      '<div class="rs-ctrl-row"><span class="rs-ctrl-cap">买点参数</span><div class="rs-th-list">' +
+      '<label class="rs-th-item">低开区间 <input type="number" data-ldip-p="openMin" value="' + E(c.openMin) + '" step="0.5">% ~ <input type="number" data-ldip-p="openMax" value="' + E(c.openMax) + '" step="0.5">%</label>' +
+      '<label class="rs-th-item">回踩挂单 <input type="number" data-ldip-p="dipPct" value="' + E(c.dipPct) + '" step="0.5">%</label>' +
+      '<label class="rs-th-item">破位放弃 <input type="number" data-ldip-p="stopPct" value="' + E(c.stopPct) + '" step="0.5">%</label>' +
+      '<label class="rs-th-item">高开上限 <input type="number" data-ldip-p="maxOpenPct" value="' + E(c.maxOpenPct) + '" step="0.5">%</label>' +
+      '</div><button type="button" id="ldipApply" class="btn btn-primary rs-apply">应用并重算</button>' +
+      '<button type="button" id="ldipReset" class="link-btn">恢复默认</button></div></div>';
+
+    if (L.loading && !r) {
+      return '<div class="sec ldip-sec"><div class="sec-head"><h3>龙头股低吸 / 低开买入回测 <span class="ldip-head-sub">接力不适用时的替代路径</span></h3></div>' +
+        '<div class="card pad"><div class="empty">正在回测龙头股低开买入与盘中回踩低吸…</div></div></div>';
+    }
+    if (L.error && !r) {
+      return '<div class="sec ldip-sec"><div class="sec-head"><h3>龙头股低吸 / 低开买入回测</h3></div>' +
+        '<div class="card pad"><div class="empty">加载失败：' + E(L.error) + ' <button id="ldipRetry" class="link-btn">重试</button></div></div></div>';
+    }
+    if (!r || !r.rows || !r.rows.length) {
+      return '<div class="sec ldip-sec">' + controls + '<div class="card pad"><div class="empty">历史涨停池暂不可用</div></div></div>';
+    }
+
+    const sm = r.summary || {}, lo = sm.lowOpen || {}, dp = sm.dip || {}, rl = sm.relay || {};
+    const kpis = [
+      { label: '低开买入 · 平均收益', val: rsRet(lo.avgRet), sub: '成交 ' + (lo.n || 0) + '/' + (lo.cand || 0) + ' · 触发率 ' + rsPct(lo.triggerRate) + ' · 胜率 ' + rsPct(lo.winRate) },
+      { label: '盘中回踩低吸 · 平均收益', val: rsRet(dp.avgRet), sub: '成交 ' + (dp.n || 0) + '/' + (dp.cand || 0) + ' · 触发率 ' + rsPct(dp.triggerRate) + ' · 胜率 ' + rsPct(dp.winRate) },
+      { label: '同期接力对照 · 平均收益', val: rsRet(rl.avgRet), sub: '成交 ' + (rl.n || 0) + ' · 胜率 ' + rsPct(rl.winRate) + ' · 大面率 ' + rsPct(rl.bigLossRate) },
+      { label: '低开买 · 盈亏比 / 盈利因子', val: (lo.payoff === null || lo.payoff === undefined ? '—' : lo.payoff) + ' / ' + (lo.profitFactor === null || lo.profitFactor === undefined ? '—' : lo.profitFactor), sub: '均盈 ' + rsRetTxt(lo.avgWin) + ' · 均亏 ' + rsRetTxt(lo.avgLoss) + ' · 大面率 ' + rsPct(lo.bigLossRate) },
+      { label: '回踩吸 · 盈亏比 / 盈利因子', val: (dp.payoff === null || dp.payoff === undefined ? '—' : dp.payoff) + ' / ' + (dp.profitFactor === null || dp.profitFactor === undefined ? '—' : dp.profitFactor), sub: '均盈 ' + rsRetTxt(dp.avgWin) + ' · 均亏 ' + rsRetTxt(dp.avgLoss) + ' · 大面率 ' + rsPct(dp.bigLossRate) },
+      { label: '样本区间', val: (r.rows || []).length + ' 日', sub: 'D+1 ' + (c.sell === 'o2' ? '开盘' : '收盘') + ' 买 / D+2 ' + (c.sell === 'o2' ? '开盘' : '收盘') + ' 卖 · 扣费 ' + (r.opts ? r.opts.fee : 0.09) + '%' }
+    ].map(k => '<div class="ldip-kpi"><span>' + E(k.label) + '</span><b>' + k.val + '</b><i>' + E(k.sub) + '</i></div>').join('');
+
+    const bestOf = b => {
+      const list = [['低开买', b.lowOpen], ['回踩低吸', b.dip], ['接力', b.relay]]
+        .filter(x => x[1] && x[1].n >= 3 && x[1].avgRet !== null);
+      if (!list.length) return '—';
+      list.sort((a, b2) => b2[1].avgRet - a[1].avgRet);
+      return list[0][0];
+    };
+    const bucketRows = ['适合', '谨慎', '不适合'].map(k => {
+      const b = (r.buckets || {})[k] || {};
+      const cell = s => rsRet(s && s.avgRet) + '<i class="rs-n">(' + ((s && s.n) || 0) + '笔/' + rsPct(s && s.winRate) + ')</i>';
+      return '<tr><td><span class="rs-day-tag ' + rsRatingCls(k) + '">' + k + '</span></td><td>' + (b.days || 0) + '</td>' +
+        '<td>' + cell(b.lowOpen) + '</td><td>' + cell(b.dip) + '</td><td>' + cell(b.relay) + '</td><td><b>' + E(bestOf(b)) + '</b></td></tr>';
+    }).join('');
+
+    const ratingCls = t => '<span class="rs-day-tag ' + rsRatingCls(t) + '">' + E(t) + '</span>';
+    const dayRows = (r.rows || []).map(x => {
+      const loRet = x.lowOpen || {}, dpRet = x.dip || {}, rlRet = x.relay || {};
+      const b = { lowOpen: loRet, dip: dpRet, relay: rlRet };
+      return '<tr' + (x.hasNext ? '' : ' class="rs-row-pending"') + '>' +
+        '<td class="rs-date">' + E(fmtDate(x.date)) + '</td><td>' + ratingCls(x.rating) + '</td><td>' + (x.leaders || 0) + '</td>' +
+        '<td>' + (loRet.n || 0) + '笔 ' + rsRet(loRet.avgRet) + '</td>' +
+        '<td>' + (dpRet.n || 0) + '笔 ' + rsRet(dpRet.avgRet) + '</td>' +
+        '<td>' + (rlRet.n || 0) + '笔 ' + rsRet(rlRet.avgRet) + '</td>' +
+        '<td>' + E(bestOf(b)) + '</td></tr>';
+    }).join('');
+
+    const m = r.method || {};
+    const methodHtml = '<div class="note-box rs-method" style="display:' + (L.methodOpen ? '' : 'none') + '">' +
+      '<b>' + E(m.title || '输入字段 / 数据口径 / 风险提示') + '</b>' +
+      '<h5>所需输入字段</h5><ol class="tight">' + (m.requiredFields || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ol>' +
+      '<h5>数据口径</h5><ol class="tight">' + (m.caliber || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ol>' +
+      '<h5>风险提示</h5><ul class="tight">' + (m.risks || []).map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' +
+      '<div class="small muted">数据窗口：' + E(r.source || '—') + ' · 共 ' + (r.rows || []).length + ' 个交易日。' + E(r.klineNote || '') + '</div></div>';
+
+    return '<div class="sec ldip-sec"><div class="sec-head"><h3>龙头股低吸 / 低开买入回测 <span class="ldip-head-sub">接力不适合时能否低吸补位 · 与接力同窗口同费用对照</span></h3>' +
+      src('东方财富涨停池 + 同花顺历史回补 + 腾讯真实日K · 扣费 ' + (r.opts ? r.opts.fee : 0.09) + '% · T+1') + '</div>' +
+      '<div class="card pad ldip-card">' + controls +
+      (L.loading ? '<div class="rs-loading">正在按新参数重算…</div>' : '') +
+      (L.error ? '<div class="veto">重算失败：' + E(L.error) + '</div>' : '') +
+      '<div class="ldip-conclusion ldip-tone-' + E(r.tone || 'none') + '"><b>低吸能否补位：</b>' + E(r.conclusion || '—') + '</div>' +
+      '<div class="ldip-kpis">' + kpis + '</div>' +
+      '<div class="rs-block"><div class="rs-block-head"><h4>按接力评级分档对照 <span class="muted small">同样本区间 · 同龙头候选 · 同费用</span></h4></div>' +
+      '<div class="rs-table-wrap"><table class="ldip-table"><thead><tr><th>接力评级</th><th>交易日</th><th>低开买入</th><th>盘中回踩低吸</th><th>同期接力对照</th><th>占优路径</th></tr></thead><tbody>' + bucketRows + '</tbody></table></div></div>' +
+      '<div class="rs-block"><div class="rs-block-head"><h4>累计收益路径对比 <span class="muted small">每日平均收益累加 · 仅作路径对比，不等于实盘账户收益</span></h4></div>' +
+      '<div id="ldipChart" class="rs-chart"></div></div>' +
+      '<div class="rs-block"><div class="rs-block-head"><h4>逐日回测明细 <span class="muted small">共 ' + (r.rows || []).length + ' 个交易日 · 按日期倒序</span></h4></div>' +
+      '<div class="rs-table-wrap"><table class="ldip-table"><thead><tr><th>日期</th><th>接力评级</th><th>龙头候选</th><th>低开买入</th><th>回踩低吸</th><th>接力对照</th><th>当日占优</th></tr></thead><tbody>' + dayRows + '</tbody></table></div></div>' +
+      '<div class="rs-method-toggle"><button type="button" id="ldipMethodBtn" class="link-btn">' + (L.methodOpen ? '收起' : '展开') + ' · 所需输入字段 / 数据口径 / 风险提示</button></div>' +
+      methodHtml + '</div></div>';
+  }
+
+  function bindLeaderDipEvents() {
+    const L = S.ldip;
+    const apply = $('ldipApply');
+    if (apply) apply.onclick = () => {
+      const c = L.cfg;
+      c.pool = $('ldipPool').value; c.mode = $('ldipMode').value; c.sell = $('ldipSell').value;
+      c.start = ($('ldipStart').value || '').replace(/\D/g, '');
+      c.end = ($('ldipEnd').value || '').replace(/\D/g, '');
+      $('pane-review').querySelectorAll('[data-ldip-p]').forEach(inp => {
+        const v = Number(inp.value);
+        if (Number.isFinite(v)) c[inp.dataset.ldipP] = v;
+      });
+      ldipCfgSave(); loadLeaderDip();
+    };
+    const reset = $('ldipReset');
+    if (reset) reset.onclick = () => { L.cfg = Object.assign({}, LDIP_DEFAULT); ldipCfgSave(); loadLeaderDip(); };
+    const retry = $('ldipRetry');
+    if (retry) retry.onclick = () => loadLeaderDip();
+    const methodBtn = $('ldipMethodBtn');
+    if (methodBtn) methodBtn.onclick = () => { L.methodOpen = !L.methodOpen; renderReview(S.data); };
+    $('pane-review').querySelectorAll('[data-ldip-days]').forEach(btn => {
+      btn.onclick = () => {
+        const n = Number(btn.dataset.ldipDays), dates = (L.data && L.data.availableDates) || (S.relay.data && S.relay.data.availableDates) || [];
+        L.cfg.days = n === 0 ? 90 : 60;
+        L.cfg.start = n === 0 ? '' : (dates[Math.min(n - 1, dates.length - 1)] || '');
+        L.cfg.end = n === 0 ? '' : (dates[0] || '');
+        ldipCfgSave(); loadLeaderDip();
+      };
+    });
+    const r = L.data;
+    if (!r || !r.rows) return;
+    const chartRows = (r.rows || []).filter(x => x.hasNext).slice().reverse();
+    let cl = 0, cd = 0, cr = 0;
+    const cum = chartRows.map(x => {
+      cl += (x.lowOpen && x.lowOpen.avgRet) || 0;
+      cd += (x.dip && x.dip.avgRet) || 0;
+      cr += (x.relay && x.relay.avgRet) || 0;
+      return { date: fmtDate(x.date), lowOpen: +cl.toFixed(2), dip: +cd.toFixed(2), relay: +cr.toFixed(2) };
+    });
+    safeChart('ldipChart', {
+      animation: false,
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['低开买入', '盘中回踩低吸', '接力对照'], top: 0, textStyle: { fontSize: 10 } },
+      grid: { left: 44, right: 18, top: 30, bottom: 26 },
+      xAxis: { type: 'category', data: cum.map(x => x.date), ...AXIS },
+      yAxis: { type: 'value', name: '累计%', ...AXIS },
+      series: [
+        { name: '低开买入', type: 'line', smooth: true, symbol: 'none', data: cum.map(x => x.lowOpen), lineStyle: { color: '#d92b2b', width: 2 }, itemStyle: { color: '#d92b2b' } },
+        { name: '盘中回踩低吸', type: 'line', smooth: true, symbol: 'none', data: cum.map(x => x.dip), lineStyle: { color: '#7c4dff', width: 2 }, itemStyle: { color: '#7c4dff' } },
+        { name: '接力对照', type: 'line', smooth: true, symbol: 'none', data: cum.map(x => x.relay), lineStyle: { color: '#f08c00', width: 1.8, type: 'dashed' }, itemStyle: { color: '#f08c00' } }
+      ]
+    }, cum.map(x => ({ name: x.date, value: x.lowOpen, label: x.lowOpen + '%', color: '#d92b2b' })));
+  }
+
+  /** 拉取龙头股低吸 / 低开买入回测数据 */
+  async function loadLeaderDip() {
+    const L = S.ldip, req = ++L.req, c = L.cfg;
+    L.loading = true; L.error = '';
+    if (S.data && S.tab === 'review') renderReview(S.data);
+    const params = new URLSearchParams({
+      days: String(c.days || 60), pool: c.pool, mode: c.mode, sell: c.sell,
+      openMin: String(c.openMin), openMax: String(c.openMax), dipPct: String(c.dipPct),
+      stopPct: String(c.stopPct), maxOpenPct: String(c.maxOpenPct)
+    });
+    // 与接力情绪卡片保持同评级口径：把当前阈值一并传入
+    Object.keys(RELAY_TH_DEFAULT).forEach(k => params.set(k, String(S.relay.th[k])));
+    if (S.relay.start) params.set('start', String(S.relay.start).replace(/\D/g, ''));
+    if (S.relay.end) params.set('end', String(S.relay.end).replace(/\D/g, ''));
+    if (c.start) params.set('start', String(c.start).replace(/\D/g, ''));
+    if (c.end) params.set('end', String(c.end).replace(/\D/g, ''));
+    try {
+      const resp = await fetch('/api/leader-dip-backtest?' + params.toString(), { cache: 'no-store' });
+      const j = await resp.json();
+      if (j.error) throw new Error(j.error);
+      if (req !== L.req) return;
+      L.data = j;
+    } catch (e) {
+      if (req !== L.req) return;
+      L.error = e && e.message ? e.message : String(e);
+    } finally {
+      if (req === L.req) { L.loading = false; if (S.data && S.tab === 'review') renderReview(S.data); }
     }
   }
 

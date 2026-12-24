@@ -22,6 +22,7 @@ const lhb = require('./lib/lhb');
 // 关闭时本模块不执行任何写入，旧链路逐字不变。
 const bleed = require('./lib/bleed-stop');
 const rs = require('./lib/relay-sentiment');
+const ld = require('./lib/leader-dip');
 const { captureReview } = require('./capture_review');
 
 // 默认 8899：8787 常与其它本地服务冲突；可用环境变量 PORT 覆盖
@@ -2590,37 +2591,56 @@ async function getPredict(query, force) {
   return cachedCall(predictCache, key, force, () => buildPredict(query));
 }
 
-/* ─────────── 复盘计划 · 历史连板接力情绪分析 ─────────── */
+/* ─────────── 复盘计划 · 历史连板接力情绪分析 / 龙头低吸对照 ─────────── */
+const MAX_RELAY_KLINE_CODES = 420;
+/** 两个卡片共用同一份长周期历史池与连板候选真实日K（ds 层已有 10 分钟缓存） */
+async function getRelayHistoryAndKlines(days) {
+  const history = await ds.getLongPoolHistory(days);
+  if (!history || !Array.isArray(history.dates) || !history.dates.length) return null;
+  const codes = [], seen = new Set();
+  (history.dates || []).forEach(d => {
+    ((history.byDate[d.date] || {}).zt || []).forEach(r => {
+      if (!r || !r.code || seen.has(r.code)) return;
+      if ((Number(r.boards) || 1) < 2 || /ST/i.test(r.name || '')) return;
+      seen.add(r.code); codes.push(r.code);
+    });
+  });
+  const picked = codes.slice(0, MAX_RELAY_KLINE_CODES);
+  const got = await limitedMap(picked, 10, async code => {
+    try { return [code, await ds.getKline(code, 120)]; }
+    catch (e) { return [code, []]; }
+  });
+  const klines = {};
+  got.forEach(pair => { if (pair && pair[0]) klines[pair[0]] = pair[1] || []; });
+  return {
+    history, klines, klineNote: picked.length > MAX_RELAY_KLINE_CODES
+      ? '日K按最近 ' + MAX_RELAY_KLINE_CODES + ' 只连板候选回溯，更早日期的样本可能缺失'
+      : null
+  };
+}
 const relaySentimentCache = createCache(300000);
 async function getRelaySentiment(query) {
   const days = Math.max(15, Math.min(90, Number(query.days) || 60));
-  const key = cleanCacheKey(query);
-  return cachedCall(relaySentimentCache, key, query.force === '1', async () => {
-    const history = await ds.getLongPoolHistory(days);
-    if (!history || !Array.isArray(history.dates) || !history.dates.length) {
-      return { error: '历史涨停池暂不可用', rows: [], availableDates: [] };
-    }
-    // 真实日K仅覆盖连板(≥2板)候选，按日期由近及远取前 420 只，避免触发上游限流
-    const MAX_KLINE_CODES = 420;
-    const codes = [], seen = new Set();
-    (history.dates || []).forEach(d => {
-      ((history.byDate[d.date] || {}).zt || []).forEach(r => {
-        if (!r || !r.code || seen.has(r.code)) return;
-        if ((Number(r.boards) || 1) < 2 || /ST/i.test(r.name || '')) return;
-        seen.add(r.code); codes.push(r.code);
-      });
-    });
-    const picked = codes.slice(0, MAX_KLINE_CODES);
-    const got = await limitedMap(picked, 10, async code => {
-      try { return [code, await ds.getKline(code, 120)]; }
-      catch (e) { return [code, []]; }
-    });
-    const klines = {};
-    got.forEach(pair => { if (pair && pair[0]) klines[pair[0]] = pair[1] || []; });
-    const out = rs.computeRelaySentiment(history, klines, query);
-    out.klineNote = picked.length > MAX_KLINE_CODES
-      ? '日K按最近 ' + MAX_KLINE_CODES + ' 只连板候选回溯，更早日期的接力盈亏样本可能缺失'
-      : null;
+  return cachedCall(relaySentimentCache, cleanCacheKey(query), query.force === '1', async () => {
+    const base = await getRelayHistoryAndKlines(days);
+    if (!base) return { error: '历史涨停池暂不可用', rows: [], availableDates: [] };
+    const out = rs.computeRelaySentiment(base.history, base.klines, query);
+    out.klineNote = base.klineNote;
+    return out;
+  });
+}
+const leaderDipCache = createCache(300000);
+async function getLeaderDipBacktest(query) {
+  const days = Math.max(15, Math.min(90, Number(query.days) || 60));
+  return cachedCall(leaderDipCache, cleanCacheKey(query), query.force === '1', async () => {
+    const base = await getRelayHistoryAndKlines(days);
+    if (!base) return { error: '历史涨停池暂不可用', rows: [] };
+    const sentiment = rs.computeRelaySentiment(base.history, base.klines, query);
+    const ratingByDate = {};
+    (sentiment.rows || []).forEach(r => { ratingByDate[r.date] = r.dayRating; });
+    const out = ld.computeLeaderDipBacktest(base.history, base.klines, query, ratingByDate);
+    out.klineNote = base.klineNote;
+    out.availableDates = sentiment.availableDates;
     return out;
   });
 }
@@ -2729,6 +2749,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/high-win-pl') return sendJson(res, await getHighWinPl(q));
     if (u.pathname === '/api/lianban-backtest') return sendJson(res, await getLianbanBacktest(q));
     if (u.pathname === '/api/relay-sentiment') return sendJson(res, await getRelaySentiment(q));
+    if (u.pathname === '/api/leader-dip-backtest') return sendJson(res, await getLeaderDipBacktest(q));
     if (u.pathname === '/api/ka-yidong') return sendJson(res, await getKaYidong(q));
     if (u.pathname === '/api/backtest') return sendJson(res, await getBacktest(q, q.force === '1'));
     if (u.pathname === '/api/dragon') return sendJson(res, await getDragon(q, q.force === '1'));

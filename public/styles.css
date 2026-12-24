@@ -1393,3 +1393,27 @@ tbody tr.dg-edge-row:hover td{background:var(--edge-bg)}
 .rs-method li{margin:2px 0}
 @media(max-width:1280px){.rs-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:720px){.rs-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rs-v-meta{margin-left:0}.rs-v-body{display:block}.rs-v-reasons-cap{margin-bottom:4px}}
+
+/* ─────────── 龙头股低吸 / 低开买入回测卡片（复盘计划页） ─────────── */
+.ldip-head-sub{font-size:11px;font-weight:400;color:var(--muted);margin-left:8px}
+.ldip-card{padding:14px 16px}
+.ldip-controls{background:#f8fafc;border:1px solid var(--line2);border-radius:8px;padding:9px 11px;margin-bottom:11px}
+.ldip-controls .sel{width:auto;padding:3px 8px;font-size:11.5px}
+.ldip-conclusion{border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:8px;padding:9px 12px;font-size:12px;line-height:1.65;margin-bottom:11px;background:#fbfcfe}
+.ldip-conclusion b{color:var(--ink)}
+.ldip-tone-good{border-left-color:var(--up);background:var(--up-bg);border-color:#f3cfcf}
+.ldip-tone-warn{border-left-color:var(--warn);background:var(--warn-bg);border-color:#f5dfb8}
+.ldip-tone-bad{border-left-color:var(--down);background:var(--down-bg);border-color:#c6ebd9}
+.ldip-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.ldip-kpi{background:#fbfcfe;border:1px solid var(--line2);border-radius:8px;padding:8px 9px;min-width:0}
+.ldip-kpi span{display:block;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ldip-kpi b{display:block;font-size:14.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ldip-kpi i{display:block;font-style:normal;font-size:9.5px;color:var(--muted);line-height:1.45;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ldip-table{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ldip-table th{position:sticky;top:0;z-index:2;background:#f2f5f9;color:var(--ink2);font-weight:700;text-align:right;padding:7px 9px;border-bottom:1px solid var(--line)}
+.ldip-table td{text-align:right;padding:5px 9px;border-bottom:1px solid var(--line2);color:var(--ink)}
+.ldip-table tbody tr:hover{background:#f8fafc}
+.ldip-table th:first-child,.ldip-table td:first-child,.ldip-table th:nth-child(2),.ldip-table td:nth-child(2){text-align:left}
+.ldip-table th:last-child,.ldip-table td:last-child{text-align:center}
+@media(max-width:1280px){.ldip-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){.ldip-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
