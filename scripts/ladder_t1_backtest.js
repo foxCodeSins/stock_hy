@@ -266,15 +266,15 @@ function signalHash(s, snap) {
 }
 
 /* ─────────────────── 买卖与成本 ─────────────────── */
-function buyCost(price, amount) {
-  const execPrice = price * (1 + CFG.slipPct / 100);
+function buyCost(price, amount, cfg = CFG) {
+  const execPrice = price * (1 + cfg.slipPct / 100);
   const gross = execPrice * amount;
-  return { execPrice, gross, fee: gross * CFG.commPct / 100, total: gross * (1 + CFG.commPct / 100) };
+  return { execPrice, gross, fee: gross * cfg.commPct / 100, total: gross * (1 + cfg.commPct / 100) };
 }
-function sellProceeds(price, amount) {
-  const execPrice = price * (1 - CFG.slipPct / 100);
+function sellProceeds(price, amount, cfg = CFG) {
+  const execPrice = price * (1 - cfg.slipPct / 100);
   const gross = execPrice * amount;
-  const fee = gross * (CFG.commPct + CFG.stampPct) / 100;
+  const fee = gross * (cfg.commPct + cfg.stampPct) / 100;
   return { execPrice, gross, fee, net: gross - fee };
 }
 
@@ -315,15 +315,15 @@ function resolveSell(rule, kl, sIdx, cal, buyPrice, stopPrice) {
   return { sellPrice: null, sellDate: null, sellTime: null, reason: '连续跌停无法卖出', deferred: true };
 }
 
-function performance(trades, equityCurve) {
+function performance(trades, equityCurve, cfg = CFG) {
   const rets = trades.map(t => t.netPct).filter(Number.isFinite);
   const wins = rets.filter(x => x > 0);
   const losses = rets.filter(x => x <= 0);
   const avgWin = mean(wins), avgLoss = mean(losses);
   let peak = -Infinity, mdd = 0;
   equityCurve.forEach(p => { if (p.equity > peak) peak = p.equity; mdd = Math.max(mdd, (peak - p.equity) / peak); });
-  const firstEq = equityCurve.length ? equityCurve[0].equity : CFG.initCapital;
-  const lastEq = equityCurve.length ? equityCurve[equityCurve.length - 1].equity : CFG.initCapital;
+  const firstEq = equityCurve.length ? equityCurve[0].equity : cfg.initCapital;
+  const lastEq = equityCurve.length ? equityCurve[equityCurve.length - 1].equity : cfg.initCapital;
   const dailyRets = [];
   for (let i = 1; i < equityCurve.length; i++) dailyRets.push(equityCurve[i].equity / equityCurve[i - 1].equity - 1);
   const vol = Math.sqrt(mean(dailyRets.map(x => (x - mean(dailyRets)) ** 2)) || 0);
@@ -348,13 +348,13 @@ function performance(trades, equityCurve) {
 }
 
 /** 账户组合模拟：每笔目标仓位 = 买入日开盘前权益 / topN，100 股整数倍，按日盯市 */
-function simulatePortfolio(rule, cal, klMap, executableTrades) {
+function simulatePortfolio(rule, cal, klMap, executableTrades, cfg = CFG) {
   const byBuy = new Map();
   executableTrades.forEach(t => {
     if (!byBuy.has(t.buyDate)) byBuy.set(t.buyDate, []);
     byBuy.get(t.buyDate).push(t);
   });
-  let cash = CFG.initCapital;
+  let cash = cfg.initCapital;
   const positions = [];
   const closed = [];
   const curve = [];
@@ -366,7 +366,7 @@ function simulatePortfolio(rule, cal, klMap, executableTrades) {
       for (let i = positions.length - 1; i >= 0; i--) {
         const p = positions[i];
         if (p.sellDate !== date) continue;
-        const sp = sellProceeds(p.sellPrice, p.shares);
+        const sp = sellProceeds(p.sellPrice, p.shares, cfg);
         cash += sp.net;
         closed.push({ ...p, sellExecPrice: sp.execPrice, sellFee: sp.fee, sellNet: sp.net, netProfit: sp.net - p.buyTotal });
         positions.splice(i, 1);
@@ -374,18 +374,18 @@ function simulatePortfolio(rule, cal, klMap, executableTrades) {
     }
     // 2) 买入（只用当日开盘价；目标仓位为开盘前权益/topN）
     const preBuyEquity = cash + positions.reduce((s, p) => s + (klMap.get(p.code).get(date)?.close || p.buyPrice) * p.shares, 0);
-    const target = Math.min(preBuyEquity / CFG.topN, cash);
-    const todays = (byBuy.get(date) || []).slice(0, CFG.topN);
+    const target = Math.min(preBuyEquity / cfg.topN, cash);
+    const todays = (byBuy.get(date) || []).slice(0, cfg.topN);
     for (const t of todays) {
-      const lots = Math.floor(target / (t.buyPrice * 100 * (1 + (CFG.slipPct + CFG.commPct) / 100)));
+      const lots = Math.floor(target / (t.buyPrice * 100 * (1 + (cfg.slipPct + cfg.commPct) / 100)));
       const shares = lots * 100;
       if (shares < 100) continue;
-      const bc = buyCost(t.buyPrice, shares);
+      const bc = buyCost(t.buyPrice, shares, cfg);
       if (bc.total > cash) continue;
       cash -= bc.total;
       positions.push({
         ...t, shares, buyExecPrice: bc.execPrice, buyFee: bc.fee, buyTotal: bc.total,
-        stopPrice: roundPrice(t.buyPrice * (1 - CFG.stopLoss / 100))
+        stopPrice: roundPrice(t.buyPrice * (1 - cfg.stopLoss / 100))
       });
     }
     // 3) 收盘卖出规则
@@ -393,7 +393,7 @@ function simulatePortfolio(rule, cal, klMap, executableTrades) {
       for (let i = positions.length - 1; i >= 0; i--) {
         const p = positions[i];
         if (p.sellDate !== date) continue;
-        const sp = sellProceeds(p.sellPrice, p.shares);
+        const sp = sellProceeds(p.sellPrice, p.shares, cfg);
         cash += sp.net;
         closed.push({ ...p, sellExecPrice: sp.execPrice, sellFee: sp.fee, sellNet: sp.net, netProfit: sp.net - p.buyTotal });
         positions.splice(i, 1);
@@ -413,7 +413,7 @@ function simulatePortfolio(rule, cal, klMap, executableTrades) {
     t.netPct = +((t.netProfit / t.buyTotal) * 100).toFixed(3);
     t.grossPct = +((t.sellPrice - t.buyPrice) / t.buyPrice * 100).toFixed(3);
   });
-  return { trades: closed, equityCurve: curve, metrics: performance(closed, curve) };
+  return { trades: closed, equityCurve: curve, metrics: performance(closed, curve, cfg) };
 }
 
 /* ─────────────────── 主流程 ─────────────────── */
@@ -706,4 +706,13 @@ async function main() {
   console.log('saved: ' + OUT_JSON + ' / ' + OUT_CSV);
 }
 
-main().catch(e => { console.error(e && e.stack || e); process.exitCode = 1; });
+module.exports = {
+  CFG, ymd, isoDate, r2, r4, roundPrice, sha1, mean, sum, mapLimit, rawGet,
+  thsSealTime, thsHighDays, normalizeThsRow, fetchThsDay, fetchEmDay,
+  buildCausalLadder, selectFromSnapshot, signalHash, buyCost, sellProceeds,
+  resolveSell, performance, simulatePortfolio
+};
+
+if (require.main === module) {
+  main().catch(e => { console.error(e && e.stack || e); process.exitCode = 1; });
+}
