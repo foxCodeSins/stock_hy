@@ -1995,7 +1995,7 @@
       '<div class="rs-ctrl-row"><span class="rs-ctrl-cap">买点参数</span><div class="rs-th-list">' +
       '<label class="rs-th-item">低开区间 <input type="number" data-ldip-p="openMin" value="' + E(c.openMin) + '" step="0.5">% ~ <input type="number" data-ldip-p="openMax" value="' + E(c.openMax) + '" step="0.5">%</label>' +
       '<label class="rs-th-item">回踩挂单 <input type="number" data-ldip-p="dipPct" value="' + E(c.dipPct) + '" step="0.5">%</label>' +
-      '<label class="rs-th-item">破位放弃 <input type="number" data-ldip-p="stopPct" value="' + E(c.stopPct) + '" step="0.5">%</label>' +
+      '<label class="rs-th-item">低开破位放弃 <input type="number" data-ldip-p="stopPct" value="' + E(c.stopPct) + '" step="0.5">%</label>' +
       '<label class="rs-th-item">高开上限 <input type="number" data-ldip-p="maxOpenPct" value="' + E(c.maxOpenPct) + '" step="0.5">%</label>' +
       '</div><button type="button" id="ldipApply" class="btn btn-primary rs-apply">应用并重算</button>' +
       '<button type="button" id="ldipReset" class="link-btn">恢复默认</button></div></div>';
@@ -6611,7 +6611,7 @@
       '<div class="tbl-wrap"><table><thead><tr><th class="left">方法 / 选股条件</th><th>类型</th><th>候选 n</th><th>触发率</th><th>成交笔数</th><th>成交后平均收益</th><th>胜率</th><th>平均 MAE</th><th>每候选期望</th><th>超额 vs 基准</th><th class="left">主要放弃原因</th></tr></thead><tbody>' +
       (mRows || '<tr><td colspan="11" class="empty">回测区间内无可用样本</td></tr>') + '</tbody></table></div>' +
       '<div class="note-box" style="margin-top:10px"><b>怎么读：</b>所有方法共用同一套「次日回踩低吸」计划，差异只在 T 日选出哪些股。' +
-      '<b>触发率</b>＝T+1 真正给出回踩买点的比例；未触发（高开过度 / 破位 / 没回踩）是「没机会就不做」，不计入收益但计入分母。' +
+      '<b>触发率</b>＝T+1 真正给出回踩买点的比例；未触发（高开过度 / 低开破位 / 没回踩）是「没机会就不做」，不计入收益但计入分母。入场只用开盘价与是否触及挂单价判定，不用全天最低价做事后剔除（无未来函数）；买进后盘中再破位的亏损如实计入 T+2 卖出收益。' +
       '<b>成交后平均收益</b>＝以 C×0.98 买入、T+2 收盘卖出的平均收益；<b>每候选期望</b>＝成交后平均收益 × 触发率，是本次选优的唯一排序依据。' +
       'MAE 为成交后 T+1/T+2 最大浮亏。不计手续费、滑点、隔夜跳空与仓位。</div></div>';
 
@@ -6639,7 +6639,7 @@
         (x.theme ? ' · ' + E(x.theme.stage) : '') + '</div></td>' +
         '<td>' + N(p.base) + '</td>' +
         '<td><b class="up">' + N(p.entry) + '</b><div class="small muted">回踩 −2%</div></td>' +
-        '<td class="down">' + N(p.stop) + '<div class="small muted">破位放弃</div></td>' +
+        '<td class="down">' + N(p.stop) + '<div class="small muted">开盘破位放弃</div></td>' +
         '<td>' + N(p.maxOpen) + '<div class="small muted">高开放弃</div></td>' +
         '<td><b class="' + (x.score >= 60 ? 'up' : '') + '">' + E(x.score) + '</b></td>' +
         '<td class="left small">' + (x.risks.length ? x.risks.map(r => tag(r, 'warn')).join(' ') : tag('无触发式风险', 'green')) + '</td></tr>';
@@ -6649,7 +6649,7 @@
       (j.planFallback ? '全池基准（无方法达标，不做优选）' : E(j.candidateMethod ? j.candidateMethod.name : '未选定方法')) +
       '（' + cands.length + ' 只）</h3>' +
       src('东方财富最新涨停池 ' + (m.poolDate || '—') + '；基准价 腾讯证券 ' + (m.quoteTick || '—')) + '</div>' +
-      (cands.length ? '<div class="tbl-wrap"><table><thead><tr><th>#</th><th class="left">代码 / 名称</th><th>今日基准价 C</th><th>回踩买入价</th><th>破位放弃价</th><th>高开放弃价</th><th>排序分</th><th class="left">风险标签</th></tr></thead><tbody>' + cRows + '</tbody></table></div>'
+      (cands.length ? '<div class="tbl-wrap"><table><thead><tr><th>#</th><th class="left">代码 / 名称</th><th>今日基准价 C</th><th>回踩买入价</th><th>开盘破位价</th><th>高开放弃价</th><th>排序分</th><th class="left">风险标签</th></tr></thead><tbody>' + cRows + '</tbody></table></div>'
         : '<div class="card empty">最新交易日涨停池中没有符合胜出方法选股条件的标的；系统不降低门槛凑数。</div>') +
       (cands.length ? '<div class="grid2" style="margin-top:12px">' +
         '<div class="info-card"><h4>计划执行步骤（T 日收盘后制定，T+1 才决定是否买）</h4><ul class="tight">' +
