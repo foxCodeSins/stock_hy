@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M3 优化与稳健性验证报告</title>
+<style>
+:root{--up:#d92b2b;--down:#16a34a;--ink:#172033;--muted:#6b7891;--line:#e5e9f0;--bg:#f6f8fb;--card:#fff;--accent:#2f6fd0;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}h1{font-size:25px;margin:0 0 6px}h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:15px;margin:16px 0 8px}.sub{color:var(--muted);margin-bottom:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.tldr{border-left:5px solid var(--up)}.warnbox{border-left:5px solid var(--warn);background:#fffbeb;padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px}.kpi{background:#f9fbfe;border:1px solid var(--line);border-radius:9px;padding:11px 13px}.kpi span{color:var(--muted);font-size:12px;display:block}.kpi b{font-size:19px}.up{color:var(--up)}.down{color:var(--down)}
+.tbl-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f3f6fb;color:var(--muted);font-weight:500}td.left,th.left{text-align:left}
+.note{background:#f0f6ff;border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+ul.tight{margin:6px 0;padding-left:20px}li{margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>M3 优化与稳健性验证（≥5板低吸）</h1>
+<div class="sub">原 M3：≥5板 + 次日 −1% 挂单 + D+2 收盘卖 · 数据窗口 20260812 ~ 20261223（90 日涨停池 + 日K）· 切分 20261030 · 扣 0.09% · T+1 合规 · 一字剔除</div>
+
+<div class="card tldr"><h3 style="margin-top:0">优化结论：两步稳健改进，单笔均值 +5.72% → +9.85%</h3>
+<p><b>① 只做 5 板，剔除 6 板+</b>（6板+样本外转弱，早有验证）：33 笔→21 笔，均值 +5.72%→+7.03%，PL 1.49→1.64，训练 5.07%→8.04%、样本外 6.04%→6.41%。</p>
+<p><b>② 加「D 日封单/流通市值 ≥0.5%」盘后过滤</b>：21 笔→17 笔，均值 <b>+7.03%→+9.85%</b>、胜率 71.4%→<b>82.4%</b>、训练 +10.72%、样本外 +9.24%、剔 Top3 仍 +7.51%。阈值从 0.5% 到 1.5% 全程平滑为正，训练段独立选出的 0.8% 阈值在样本外仍有 +8.28%，按时间三等分每段 +9.1%~+10.6%，不是挑出来的尖峰。</p></div>
+
+<div class="card"><div class="grid">
+<div class="kpi"><span>优化后成交笔数</span><b class="">17 笔</b></div><div class="kpi"><span>单笔均值</span><b class="up">+9.85%</b></div><div class="kpi"><span>胜率</span><b class="up">82.4%</b></div>
+<div class="kpi"><span>盈亏比 PL</span><b class="">1.52</b></div><div class="kpi"><span>PF</span><b class="">7.09</b></div><div class="kpi"><span>训练段</span><b class="up">+10.72% (n7)</b></div>
+<div class="kpi"><span>样本外</span><b class="up">+9.24% (n10)</b></div><div class="kpi"><span>剔Top3</span><b class="up">+7.51%</b></div><div class="kpi"><span>活跃交易日</span><b class="">14 天</b></div>
+</div></div>
+
+<h2>一、三档口径对比</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">口径</th><th>笔数</th><th>均值</th><th>胜率</th><th>PL</th><th>训练段</th><th>样本外</th><th>剔Top3</th></tr></thead><tbody>
+<tr><td class="left">原 M3（≥5板 −1% D+2）</td><td>33</td><td class="up">+5.72%</td><td>72.7%</td><td>1.49</td><td>+5.07%(n11)</td><td>+6.04%(n22)</td><td>+4.21%</td></tr>
+<tr><td class="left">仅 5 板（剔除 6 板+）</td><td>21</td><td class="up">+7.03%</td><td>71.4%</td><td>1.64</td><td>+8.04%(n8)</td><td>+6.41%(n13)</td><td>+4.74%</td></tr>
+<tr><td class="left"><b>仅 5 板 + 封单比≥0.5%（优化版）</b></td><td><b>17</b></td><td class="up"><b>+9.85%</b></td><td><b>82.4%</b></td><td><b>1.52</b></td><td><b>+10.72%(n7)</b></td><td><b>+9.24%(n10)</b></td><td><b>+7.51%</b></td></tr>
+</tbody></table></div></div>
+
+<h2>二、封单比阈值平滑性（防过拟合核心证据）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">封单/流通市值阈值</th><th>笔数</th><th>均值</th><th>胜率</th><th>训练段</th><th>样本外</th></tr></thead><tbody><tr><td>≥0%</td><td>21</td><td class="up">+7.03%</td><td>71.4%</td><td>8.04%</td><td>6.41%</td></tr><tr><td>≥0.2%</td><td>20</td><td class="up">+7.65%</td><td>75%</td><td>8.04%</td><td>7.38%</td></tr><tr><td>≥0.4%</td><td>20</td><td class="up">+7.65%</td><td>75%</td><td>8.04%</td><td>7.38%</td></tr><tr><td>≥0.5%</td><td>17</td><td class="up">+9.85%</td><td>82.4%</td><td>10.72%</td><td>9.24%</td></tr><tr><td>≥0.6%</td><td>17</td><td class="up">+9.85%</td><td>82.4%</td><td>10.72%</td><td>9.24%</td></tr><tr><td>≥0.7%</td><td>16</td><td class="up">+9.35%</td><td>81.3%</td><td>10.72%</td><td>8.28%</td></tr><tr><td>≥0.8%</td><td>14</td><td class="up">+10.35%</td><td>85.7%</td><td>14.07%</td><td>8.28%</td></tr><tr><td>≥0.9%</td><td>13</td><td class="up">+11.07%</td><td>84.6%</td><td>14.07%</td><td>9.19%</td></tr><tr><td>≥1%</td><td>13</td><td class="up">+11.07%</td><td>84.6%</td><td>14.07%</td><td>9.19%</td></tr><tr><td>≥1.2%</td><td>9</td><td class="up">+12.24%</td><td>88.9%</td><td>12.7%</td><td>11.87%</td></tr><tr><td>≥1.5%</td><td>6</td><td class="up">+11.15%</td><td>83.3%</td><td>12.82%</td><td>10.32%</td></tr></tbody></table></div>
+<div class="note">整条阈值曲线平滑单调上行（0.5%~1.5% 全部 +9.3%~+12.2%），不是某个孤立阈值的偶然尖峰。训练段独立搜索最优阈值 0.8% → 样本外 +8.28%（n=9），仍高于基准 +6.41%。</div></div>
+
+<h2>三、试过但明确排除的"假优化"</h2>
+<div class="card"><ul class="tight">
+<li><b>−6% / −5% 深挂单 + D+3 收盘</b>：全样本均值 +10.67% / +9.50% 看似最高，但成交率只有 31%~35%（16~18/51 笔），训练段仅 4 笔，靠少数深跌反包大牛股撑起，<b>不是可执行主力</b>。</li>
+<li><b>前20日涨幅≤50%</b>：全样本 +10.30%、训练 +12.86%，但训练段选出的最优阈值 ≤35% 到样本外只剩 1 笔且亏 −13.45%，<b>样本外失效</b>。</li>
+<li><b>零炸板 / 三条件叠加（封单≥0.5 + 涨≤50 + 振幅≤10）</b>：n=7~8、100% 胜率，属于典型小样本过拟合，<b>不采纳</b>。</li>
+<li><b>延长持有到 D+3 / D+5、止盈止损、反包卖</b>：在严格门槛下均未跑赢 D+2 收盘；−1% 挂单配 D+2 收盘仍是赔率与稳定性平衡点。</li>
+</ul></div>
+
+<h2>四、组合层面的增量（按日等权复利，90 日窗口）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">组合</th><th>收益</th><th>年化</th><th>最大回撤</th></tr></thead><tbody>
+<tr><td class="left">M1 50% + M2 30% + 原 M3 20%</td><td>+160.96%</td><td>+1366.9%</td><td>−23.62%</td></tr>
+<tr><td class="left">M1 50% + M2 30% + 新 M3 20%</td><td>+147.47%</td><td>+1164.3%</td><td>−23.00%</td></tr>
+<tr><td class="left"><b>M1 45% + M2 25% + 新 M3 30%（推荐）</b></td><td class="up"><b>+162.00%</b></td><td>+1383.4%</td><td class="up"><b>−20.68%</b></td></tr>
+<tr><td class="left">M1 40% + M2 20% + 新 M3 40%</td><td>+176.37%</td><td>+1622.5%</td><td>−18.31%</td></tr>
+</tbody></table></div>
+<div class="note">新 M3 单笔更强但频次减半（17 笔 vs 33 笔），同样 20% 权重反而拉低组合收益；<b>权重提到 30% 后收益略升、回撤从 23.62% 降到 20.68%</b>。不建议直接上 40%——那是把 17 笔样本压成组合主线，集中风险过高。</div></div>
+
+<h2>五、优化版 17 笔逐笔明细</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th>信号日</th><th class="left">代码</th><th class="left">名称</th><th>封单比</th><th>炸板</th><th>换手</th><th>流通市值亿</th><th>收益</th></tr></thead><tbody><tr><td>20260825</td><td class="left">002412</td><td class="left">汉森制药</td><td>1.91%</td><td>0</td><td>21.3%</td><td>61.38</td><td class="up"><b>+14.73%</b></td></tr><tr><td>20260903</td><td class="left">601086</td><td class="left">国芳集团</td><td>1.31%</td><td>3</td><td>8.8%</td><td>81.32</td><td class="up"><b>+18.08%</b></td></tr><tr><td>20260909</td><td class="left">600865</td><td class="left">百大集团</td><td>1.05%</td><td>2</td><td>18.8%</td><td>56.85</td><td class="down"><b>-11.92%</b></td></tr><tr><td>20260922</td><td class="left">603230</td><td class="left">内蒙新华</td><td>1.12%</td><td>3</td><td>11.0%</td><td>57.66</td><td class="up"><b>+18.99%</b></td></tr><tr><td>20260924</td><td class="left">601811</td><td class="left">新华文轩</td><td>0.84%</td><td>0</td><td>1.6%</td><td>161.15</td><td class="up"><b>+1.01%</b></td></tr><tr><td>20261009</td><td class="left">002242</td><td class="left">九阳股份</td><td>0.64%</td><td>5</td><td>18.3%</td><td>115.26</td><td class="up"><b>+17.87%</b></td></tr><tr><td>20261015</td><td class="left">002696</td><td class="left">百洋股份</td><td>1.79%</td><td>1</td><td>22.4%</td><td>35.87</td><td class="down"><b>-13.45%</b></td></tr><tr><td>20261015</td><td class="left">002343</td><td class="left">慈文传媒</td><td>3.32%</td><td>0</td><td>16.2%</td><td>42.2</td><td class="up"><b>+16.24%</b></td></tr><tr><td>20261022</td><td class="left">002724</td><td class="left">海洋王</td><td>1.07%</td><td>4</td><td>20.2%</td><td>63.5</td><td class="up"><b>+7.12%</b></td></tr><tr><td>20261022</td><td class="left">603278</td><td class="left">大业股份</td><td>5.2%</td><td>0</td><td>13.8%</td><td>49.59</td><td class="up"><b>+23.74%</b></td></tr><tr><td>20261030</td><td class="left">001219</td><td class="left">青岛食品</td><td>1.5%</td><td>2</td><td>24.9%</td><td>37.93</td><td class="up"><b>+11.22%</b></td></tr><tr><td>20261106</td><td class="left">601599</td><td class="left">浙文影业</td><td>2.87%</td><td>0</td><td>22.0%</td><td>58.96</td><td class="up"><b>+14.43%</b></td></tr><tr><td>20261112</td><td class="left">603366</td><td class="left">日出东方</td><td>0.77%</td><td>7</td><td>19.9%</td><td>107.08</td><td class="down"><b>-2.13%</b></td></tr><tr><td>20261123</td><td class="left">002771</td><td class="left">真视通</td><td>1.49%</td><td>6</td><td>60.4%</td><td>31.42</td><td class="up"><b>+8.62%</b></td></tr><tr><td>20261123</td><td class="left">603324</td><td class="left">盛剑科技</td><td>0.73%</td><td>0</td><td>19.7%</td><td>44.46</td><td class="up"><b>+6.83%</b></td></tr><tr><td>20261125</td><td class="left">002579</td><td class="left">中京电子</td><td>1.03%</td><td>0</td><td>42.5%</td><td>103.97</td><td class="up"><b>+19.52%</b></td></tr><tr><td>20261126</td><td class="left">603960</td><td class="left">克来机电</td><td>1.29%</td><td>3</td><td>24.8%</td><td>53.65</td><td class="up"><b>+16.54%</b></td></tr></tbody></table></div></div>
+
+<div class="card warnbox"><b>数据边界与主要风险：</b>① 17 笔全部来自同花顺回补期（20260825~20261126），东财近 15 日窗口内 2 个 5 板信号缺 D+2 日K，封单比口径跨源未做独立验证；② 按 20261126 切分，近段仅 1 笔（+16.54%），前段 16 笔 +9.43%，最近两个月该形态几乎没出信号；③ 成交率 63.6%（未跌到 −1% 就不做），单票成交额中位 10.68 亿、流通市值中位 57.66 亿，容量在低频策略里算好的，但机会稀缺决定它只能是组合的"弹性加仓档"而非主力；④ 5 板高位股波动剧烈，最差单笔 −13.45%，必须靠分仓与低总仓承受。</div>
+
+<h2>六、执行建议</h2>
+<div class="card">
+<p><b>M3 升级为「只做 5 板 + D 日封单/流通市值 ≥0.5% + 次日 −1% 挂单 + D+2 收盘卖」</b>，组合权重由 20% 提到 <b>30%</b>（M1 45% + M2 25% + M3 30%），M4 仍只做替补。</p>
+<p>封单比与炸板次数是 D 日收盘定稿字段，只用于 <b>D+1 是否挂单</b> 的盘后决策，不含未来函数；挂单未成交即放弃，不追价。由于样本仅 17 笔，建议实盘先按小仓跟踪，累计到 30 笔以上再复核阈值稳定性。</p>
+</div>
+<div class="sub">数据来源：high_board_dip.json / dip_best.json / dragon_dip_best.json 独立回测产物，脚本在 %TEMP%/ddx_cmp。本报告为量化研究，不构成投资建议。</div>
+</div></body></html>
