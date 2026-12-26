@@ -1,0 +1,61 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>情绪周期择时探索 · 严格无未来函数验证</title>
+<style>
+:root{--up:#d92b2b;--down:#16a34a;--ink:#172033;--muted:#6b7891;--line:#e5e9f0;--bg:#f6f8fb;--card:#fff;--accent:#2f6fd0;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 22px 60px}h1{font-size:25px;margin:0 0 6px}h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:15px;margin:16px 0 8px}.sub{color:var(--muted);margin-bottom:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.tldr{border-left:5px solid var(--down)}.warnbox{border-left:5px solid var(--warn);background:#fffbeb;padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:11px}.kpi{background:#f9fbfe;border:1px solid var(--line);border-radius:9px;padding:11px 13px}.kpi span{color:var(--muted);font-size:12px;display:block}.kpi b{font-size:19px}.up{color:var(--up)}.down{color:var(--down)}
+.tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f3f6fb;color:var(--muted);font-weight:500}td.left,th.left{text-align:left}.small{font-size:11px;color:var(--muted)}
+.note{background:#f0f6ff;border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+ul.tight{margin:6px 0;padding-left:20px}li{margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>92科比式「情绪周期」择时 · 严格无未来函数验证</h1>
+<div class="sub">回测区间 20260814 ~ 20261225（90 交易日）｜涨停池 + 全市场日K｜固定阈值情绪温度，盘后计算，T−1 收盘定稿 → T 日决策</div>
+
+<div class="card tldr"><h3 style="margin-top:0">结论：没有找到比 M1+M2+M3 分层排班更好的方法</h3>
+<p>情绪周期确实是真实的市场状态（涨停家数、连板高度、昨日连板溢价、晋级率、开板率在牛熊之间差异巨大），但<b>把它做成择时开关后，收益普遍变差而不是变好</b>：组合「M1 50% + M2 30% + M3 20%」全开收益 +325.2%，排除冰点/退潮日降到 +100.8%，只在修复/主升日出手只剩 +36.0%。原因是这套体系的主力腿本质是<b>低吸/回踩抄底</b>，吃的就是分歧与恐慌，和「情绪主升才进攻」的打板直觉方向相反。</p>
+<p>情绪周期真正有价值的位置是<b>风控挡板</b>（退潮/防守日降仓，如 12/24 三成仓），不是收益放大器。</p></div>
+
+<div class="card warnbox"><b>重要纠错（避免重蹈覆辙）：</b>本轮探索中一度出现「T−1 修复/主升 × 连板≥2 → 次日开盘买」+183.6% 的漂亮组合。复核时发现 <code>dates</code> 为升序，脚本误取 <code>dates[i+1]</code> 当作「前一日」，实际取到了 <b>T+1 的未来情绪</b>，属于未来函数。该结果及基于它生成的逐笔文件已全部作废并删除；以下所有数字均按 <code>dates[i−1]</code> 严格重算，且情绪温度改用<b>固定阈值</b>（不再用全样本分位数归一化），杜绝参数泄漏。</div>
+
+<h2>一、情绪周期的量化口径（严格盘后可见）</h2>
+<div class="card">
+<p>温度 = 涨停家数(22%) + 昨日连板今日溢价(23%) + 涨停股日内开板率(18%, 越低越高) + 最高连板(13%) + 昨日涨停晋级率(14%) + 梯队断层(10%)，全部用固定区间线性归一化到 0~100，分档：≥68 主升/高潮、≥54 修复/进攻、≥40 震荡/分歧、&lt;40 冰点/退潮。</p>
+<p>90 天分布：冰点/退潮 43 天、震荡/分歧 27 天、修复/进攻 17 天、主升/高潮 3 天。所有指标在 T 日收盘后定稿，T−1 的情绪用于 T 日决策，不含任何 T+1 或盘中快照信息。</p></div>
+
+<h2>二、打首板：情绪择时救不活</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">T−1 日情绪档</th><th>触板笔数</th><th>次日开盘胜率</th><th>平均收益</th><th>盈亏比</th></tr></thead><tbody><tr><td class="left">冰点/退潮（43天）</td><td>3039</td><td>41.3%</td><td class="down">-0.81%</td><td>0.93</td></tr><tr><td class="left">震荡/分歧（27天）</td><td>1577</td><td>33.2%</td><td class="down">-1.74%</td><td>0.87</td></tr><tr><td class="left">修复/进攻（17天）</td><td>1555</td><td>48.8%</td><td class="down">-0.14%</td><td>0.97</td></tr><tr><td class="left">主升/高潮（3天）</td><td>211</td><td>28.4%</td><td class="down">-2.39%</td><td>0.82</td></tr></tbody></table></div>
+<div class="note">主升/高潮次日打首板反而最差（−2.39%），修复/进攻最好但也只有 −0.14%。情绪择时无法把负期望的盘中打板变成正期望——结构性的炸板逆向选择不随情绪档位消失。</div></div>
+
+<h2>三、对已验证正期望策略：按信号日 D 收盘情绪分档</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">策略</th><th>冰点/退潮</th><th>震荡/分歧</th><th>修复/进攻</th><th>主升/高潮</th></tr></thead><tbody><tr><td class="left"><b>M1 DDX抄底</b></td><td class="up">+0.41%<span class="small"> (48)</span></td><td class="up">+1.47%<span class="small"> (35)</span></td><td class="up">+3.47%<span class="small"> (10)</span></td><td class="up">+10.74%<span class="small"> (3)</span></td></tr><tr><td class="left"><b>M2 Top5回踩MA5</b></td><td class="up">+1.70%<span class="small"> (101)</span></td><td class="down">-0.52%<span class="small"> (60)</span></td><td class="up">+0.24%<span class="small"> (39)</span></td><td class="up">+2.55%<span class="small"> (7)</span></td></tr><tr><td class="left"><b>M3 5板低吸</b></td><td class="up">+5.15%<span class="small"> (15)</span></td><td class="up">+13.14%<span class="small"> (4)</span></td><td class="up">+5.74%<span class="small"> (8)</span></td><td class="up">+4.20%<span class="small"> (4)</span></td></tr></tbody></table></div>
+<div class="note">方向<b>完全不一致</b>：M1 在主升/高潮最好（+10.74%，仅 3 笔），M2 却在冰点/退潮最好（+1.70%，101 笔）、震荡/分歧为负（−0.52%），M3 各档都正。不存在「统一按情绪档位开关」的通用规律。</div></div>
+
+<h2>四、情绪择时净值对比（同口径）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">策略</th><th>全开(不择时)</th><th>排除冰点/退潮</th><th>仅修复/主升</th></tr></thead><tbody>
+<tr><td class="left">M1 DDX抄底</td><td>+77.40% / 回撤30.37%</td><td class="up">+86.63% / 回撤20.55%</td><td>+15.52% / 回撤7.37%</td></tr>
+<tr><td class="left">M2 Top5回踩MA5</td><td class="up">+156.09% / 回撤28.49%</td><td>−3.88% / 回撤28.25%</td><td>+13.68% / 回撤22.49%</td></tr>
+<tr><td class="left">M3 5板低吸</td><td class="up">+369.63% / 回撤11.92%</td><td>+179.58% / 回撤4.08%</td><td>+72.04% / 回撤4.08%</td></tr>
+<tr><td class="left"><b>组合 M1 50+M2 30+M3 20</b></td><td class="up"><b>+325.20% / 回撤22.80%</b></td><td>+100.84% / 回撤7.53%</td><td>+35.95% / 回撤3.46%</td></tr>
+</tbody></table></div>
+<div class="note">唯一有正向改善的是 M1「排除冰点/退潮」（+77.4%→+86.6%，回撤 30.4%→20.6%），但活跃天数从 41 缩到 22，且属于在 11 组比较里挑出的最好一格，有过拟合嫌疑，不足以单独改排班。M2 被情绪择时严重损害（+156%→−3.9%）。</div></div>
+
+<h2>五、为什么 92 科比情绪周期在这里没能变成超额收益</h2>
+<div class="card"><ul class="tight">
+<li><b>适用对象不同</b>：情绪周期是给「打板/接力/加仓」服务的（情绪主升时溢价高、承接强），而本系统已验证能赚钱的 M1/M2/M3 全是<b>挂单等回撤的低吸</b>，依靠的是分歧与恐慌带来的折价，两者方向天然相反。</li>
+<li><b>情绪指标高度同步而非领先</b>：涨停家数、连板高度、晋级率都是当日盘后同步结果，次日就已充分定价；用它们做「明日开关」相当于用昨天的温度计决定今天穿衣服，超前信息量有限。</li>
+<li><b>样本期与低频</b>：90 天里主升/高潮仅 3 天、修复/进攻 17 天，情绪档位切换的独立样本太少，无法支撑稳健的择时参数，训练/样本外经常一正一负。</li>
+<li><b>盘中信息缺口</b>：92 科比真正的「节点」判断（竞价承接、分歧转一致的瞬间、龙头地位切换）依赖 Level-2 实时盘口，日K与收盘涨停池无法还原；能还原的只是同步温度计。</li>
+</ul></div>
+
+<h2>六、最终回答：有没有更好的方法</h2>
+<div class="card">
+<div class="grid"><div class="kpi"><span>最佳已验证组合</span><b class="">M1+M2+M3</b></div><div class="kpi"><span>组合全期收益</span><b class="up">+138.64%</b></div><div class="kpi"><span>组合最大回撤</span><b class="">23.71%</b></div><div class="kpi"><span>样本外</span><b class="up">+62.04%</b></div><div class="kpi"><span>情绪择时增量</span><b class="down">负</b></div><div class="kpi"><span>情绪周期正确用法</span><b class="">风控挡板</b></div></div>
+<p style="margin-top:14px"><b>没有找到更好的方法。</b>情绪周期值得保留为<b>仓位挡板</b>：当温度跌入冰点/退潮（或高位负反馈）时，把当日总仓压到三成以内、停开新高位接力；但不必按情绪档位去开关 M1/M2/M3，否则会损失大部分收益。继续按「机会稀缺度分层」执行：M1 日常主力 50%、M2 底仓 30%、M3 只在 5 板出现时加仓 20%，M4 仅在 M1 未回撤且高开强势时替补。</p>
+<p>若要继续往上突破，真正的增量不在日K情绪指标，而在<b>盘中 Level-2 数据</b>（封单撤单、竞价承接、分歧转一致），那是另一个数据层级的工作；在现有公开日K数据下，上述分层组合已是本系统验证过的上限。</p>
+</div>
+<div class="sub">方法与边界：情绪温度固定阈值、严格 T−1 收盘定稿；所有策略逐笔沿用此前独立回测（dip_best / dragon_dip_best / high_board_dip），扣 0.09%~0.10% 费用，T+1 合规。本报告为量化研究，不构成投资建议。</div>
+</div></body></html>
