@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M3 优化版 · 什么时候挂单与17笔历史买卖明细</title>
+<style>
+:root{--up:#d92b2b;--down:#16a34a;--ink:#172033;--muted:#6b7891;--line:#e5e9f0;--bg:#f6f8fb;--card:#fff;--accent:#2f6fd0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1400px;margin:0 auto;padding:26px 20px 60px}h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:28px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:15px;margin:16px 0 8px}.sub{color:var(--muted);margin-bottom:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}.small{font-size:11px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:#f3f6fb;color:var(--muted);font-weight:500}td.left,th.left{text-align:left}tbody tr:hover{background:#fafcff}
+.tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.step{background:#f9fbfe;border:1px solid var(--line);border-radius:10px;padding:14px 16px}.step b{display:block;color:var(--accent);font-size:15px;margin-bottom:6px}
+.note{background:#f0f6ff;border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+.warn{background:#fffbeb;border-left:4px solid #b45309;padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+ul.tight{margin:6px 0;padding-left:20px}li{margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>M3 优化版 · 什么时候挂单 + 17 笔历史买卖明细</h1>
+<div class="sub">只做 5 板 + D 日封单/流通市值 ≥0.5% + 次日 −1% 挂单 + D+2 收盘卖 · 扣 0.09% 费用 · T+1 合规</div>
+
+<div class="card"><h3>三步走，照着做就行</h3><div class="steps">
+<div class="step"><b>第 1 步：D 日收盘后（15:00 后）选股</b>
+打开当日涨停池，找<b>正好 5 板</b>的票（6 板、7 板都不要），再看「封单额 ÷ 流通市值 ≥ 0.5%」。
+满足就记下它的<b>收盘价 C</b>，算出<b>明天要挂的价 = C × 0.99</b>（比收盘价低 1%）。</div>
+<div class="step"><b>第 2 步：D+1 开盘前挂单，等成交</b>
+在 D+1 <b>9:15 集合竞价前</b>就把「C × 0.99」的限价买单挂好（或开盘后挂条件单）。
+当天盘中最低价跌到这个价 → 成交；如果一开盘就比挂单价还低 → <b>按更便宜的开盘价成交</b>（更划算）。
+一整天都没跌到 → <b>放弃，不追</b>。约 36% 的信号会这样空手而归。</div>
+<div class="step"><b>第 3 步：D+2 收盘卖出</b>
+D+1 买进后当天不能卖（T+1 规则），<b>最早 D+2 才能卖</b>。
+到 D+2 <b>14:55 左右按收盘价卖出</b>，落袋为安，不恋战、不加仓、不补仓。</div>
+</div>
+<div class="note"><b>一句话记法</b>：5 板 + 封单≥0.5% → 收盘价打 99 折挂单 → 第二天没成交就算了 → 成交后第三天收盘卖。</div></div>
+
+<div class="card"><h3>为什么这样改（大白话）</h3>
+<ul class="tight">
+<li><b>只做 5 板</b>：6 板以上太贵、接力的人少，样本外反而亏；5 板是"还够高、又没到顶"的甜点位。</li>
+<li><b>封单 ≥0.5%</b>：封单是当天收盘时排队想买这板的钱。封单太薄的票说明没人真想接，第二天容易直接崩；封单≥0.5% 说明有人托着，第二天回踩 −1% 时更可能有资金回来接。这一条把平均收益从 +7.03% 提到 +9.85%，胜率从 71.4% 提到 82.4%。</li>
+<li><b>为什么挂 −1% 而不是追涨停</b>：追涨停买在最高点，一旦炸板当天就亏；等回踩 −1% 才买，等于让急着跑的人先出、便宜一点接，赔率好得多。</li>
+<li><b>为什么 D+2 收盘卖</b>：5 板分歧后，第二天（D+1）往往是恐慌低吸的机会，第三天（D+2）情绪修复就兑现；拿更久（D+3/D+5）反而回吐，止盈止损也跑不赢。</li>
+</ul></div>
+
+<div class="card"><h3>17 笔完整历史买卖明细（按信号日先后）</h3>
+<div class="small" style="margin-bottom:8px">列说明：D收=信号日收盘价；挂单价=D收×0.99；D+1开/低=次日开盘价/最低价；成交价=两者取更优；D+2收=卖出价；收益已扣 0.09% 费用。</div>
+<div class="tbl-wrap"><table><thead><tr>
+<th>#</th><th>信号日 D</th><th class="left">个股</th><th>D收</th><th>挂单价</th><th>成交日 D+1</th><th>D+1 开/低</th><th class="left">成交价</th><th>卖出日 D+2</th><th>卖出价</th><th>收益</th><th>封单比</th>
+</tr></thead><tbody><tr><td>1</td><td>20260825</td><td class="left">汉森制药 <span class="muted">002412</span></td><td>12.33</td><td><b>12.21</b></td><td>20260826</td><td>13.45 / 12</td><td class="left"><b>12.21</b><div class="small">触及挂单价</div></td><td>20260827</td><td><b>14.02</b></td><td class="up"><b>+14.73%</b></td><td>1.91%</td></tr><tr><td>2</td><td>20260903</td><td class="left">国芳集团 <span class="muted">601086</span></td><td>12.21</td><td><b>12.09</b></td><td>20260904</td><td>11.78 / 10.99</td><td class="left"><b>11.78</b><div class="small">低开优于挂单</div></td><td>20260907</td><td><b>13.92</b></td><td class="up"><b>+18.08%</b></td><td>1.31%</td></tr><tr><td>3</td><td>20260909</td><td class="left">百大集团 <span class="muted">600865</span></td><td>15.11</td><td><b>14.96</b></td><td>20260910</td><td>16.44 / 14.44</td><td class="left"><b>14.96</b><div class="small">触及挂单价</div></td><td>20260911</td><td><b>13.19</b></td><td class="down"><b>-11.92%</b></td><td>1.05%</td></tr><tr><td>4</td><td>20260922</td><td class="left">内蒙新华 <span class="muted">603230</span></td><td>16.31</td><td><b>16.15</b></td><td>20260923</td><td>15.51 / 14.83</td><td class="left"><b>15.51</b><div class="small">低开优于挂单</div></td><td>20260924</td><td><b>18.47</b></td><td class="up"><b>+18.99%</b></td><td>1.12%</td></tr><tr><td>5</td><td>20260924</td><td class="left">新华文轩 <span class="muted">601811</span></td><td>20.18</td><td><b>19.98</b></td><td>20260928</td><td>21.83 / 18.16</td><td class="left"><b>19.98</b><div class="small">触及挂单价</div></td><td>20260929</td><td><b>20.2</b></td><td class="up"><b>+1.01%</b></td><td>0.84%</td></tr><tr><td>6</td><td>20261009</td><td class="left">九阳股份 <span class="muted">002242</span></td><td>15.13</td><td><b>14.98</b></td><td>20261012</td><td>16.64 / 14.85</td><td class="left"><b>14.98</b><div class="small">触及挂单价</div></td><td>20261013</td><td><b>17.67</b></td><td class="up"><b>+17.87%</b></td><td>0.64%</td></tr><tr><td>7</td><td>20261015</td><td class="left">百洋股份 <span class="muted">002696</span></td><td>10.73</td><td><b>10.62</b></td><td>20261016</td><td>10.03 / 9.66</td><td class="left"><b>10.03</b><div class="small">低开优于挂单</div></td><td>20261019</td><td><b>8.69</b></td><td class="down"><b>-13.45%</b></td><td>1.79%</td></tr><tr><td>8</td><td>20261015</td><td class="left">慈文传媒 <span class="muted">002343</span></td><td>8.91</td><td><b>8.82</b></td><td>20261016</td><td>9.65 / 8.73</td><td class="left"><b>8.82</b><div class="small">触及挂单价</div></td><td>20261019</td><td><b>10.26</b></td><td class="up"><b>+16.24%</b></td><td>3.32%</td></tr><tr><td>9</td><td>20261022</td><td class="left">海洋王 <span class="muted">002724</span></td><td>11.21</td><td><b>11.1</b></td><td>20261023</td><td>11.14 / 10.09</td><td class="left"><b>11.1</b><div class="small">触及挂单价</div></td><td>20261026</td><td><b>11.9</b></td><td class="up"><b>+7.12%</b></td><td>1.07%</td></tr><tr><td>10</td><td>20261022</td><td class="left">大业股份 <span class="muted">603278</span></td><td>14.51</td><td><b>14.36</b></td><td>20261023</td><td>13.93 / 13.23</td><td class="left"><b>13.93</b><div class="small">低开优于挂单</div></td><td>20261026</td><td><b>17.25</b></td><td class="up"><b>+23.74%</b></td><td>5.2%</td></tr><tr><td>11</td><td>20261030</td><td class="left">青岛食品 <span class="muted">001219</span></td><td>19.83</td><td><b>19.63</b></td><td>20261102</td><td>20.49 / 19.09</td><td class="left"><b>19.63</b><div class="small">触及挂单价</div></td><td>20261103</td><td><b>21.85</b></td><td class="up"><b>+11.22%</b></td><td>1.5%</td></tr><tr><td>12</td><td>20261106</td><td class="left">浙文影业 <span class="muted">601599</span></td><td>5.08</td><td><b>5.03</b></td><td>20261109</td><td>4.89 / 4.78</td><td class="left"><b>4.89</b><div class="small">低开优于挂单</div></td><td>20261110</td><td><b>5.6</b></td><td class="up"><b>+14.43%</b></td><td>2.87%</td></tr><tr><td>13</td><td>20261112</td><td class="left">日出东方 <span class="muted">603366</span></td><td>13.17</td><td><b>13.04</b></td><td>20261113</td><td>12.77 / 11.86</td><td class="left"><b>12.77</b><div class="small">低开优于挂单</div></td><td>20261116</td><td><b>12.51</b></td><td class="down"><b>-2.13%</b></td><td>0.77%</td></tr><tr><td>14</td><td>20261123</td><td class="left">真视通 <span class="muted">002771</span></td><td>17.4</td><td><b>17.23</b></td><td>20261124</td><td>17.8 / 17.08</td><td class="left"><b>17.23</b><div class="small">触及挂单价</div></td><td>20261125</td><td><b>18.73</b></td><td class="up"><b>+8.62%</b></td><td>1.49%</td></tr><tr><td>15</td><td>20261123</td><td class="left">盛剑科技 <span class="muted">603324</span></td><td>30.48</td><td><b>30.18</b></td><td>20261124</td><td>30.18 / 28.04</td><td class="left"><b>30.18</b><div class="small">触及挂单价</div></td><td>20261125</td><td><b>32.27</b></td><td class="up"><b>+6.84%</b></td><td>0.73%</td></tr><tr><td>16</td><td>20261125</td><td class="left">中京电子 <span class="muted">002579</span></td><td>17.82</td><td><b>17.64</b></td><td>20261126</td><td>17.95 / 17.4</td><td class="left"><b>17.64</b><div class="small">触及挂单价</div></td><td>20261127</td><td><b>21.1</b></td><td class="up"><b>+19.52%</b></td><td>1.03%</td></tr><tr><td>17</td><td>20261126</td><td class="left">克来机电 <span class="muted">603960</span></td><td>20.46</td><td><b>20.26</b></td><td>20261127</td><td>21.11 / 20.26</td><td class="left"><b>20.26</b><div class="small">触及挂单价</div></td><td>20261130</td><td><b>23.63</b></td><td class="up"><b>+16.54%</b></td><td>1.29%</td></tr></tbody></table></div>
+<div class="note">合计 17 笔，<b class="up">14 胜 3 负（胜率 82.4%）</b>，单笔平均 <b class="up">+9.85%</b>。其中 11 笔是盘中跌到挂单价成交，6 笔是次日直接低开、按更便宜的开盘价成交。三笔亏损：百大集团 −11.92%、百洋股份 −13.45%、日出东方 −2.13%。</div></div>
+
+<div class="card warn"><b>必须提醒的三件事</b>
+<ul class="tight">
+<li>17 笔里 16 笔集中在 8~11 月，<b>11/26 之后到现在没再出过信号</b>——这个机会很稀少，不能天天等它赚钱。</li>
+<li>信号必须<b>当天收盘后才确认</b>（封单比是收盘定稿），不能盘中提前挂；挂单价也只能用当天收盘价算，不能用第二天才知道的价格。</li>
+<li>样本只有 17 笔，且全部来自同花顺回补数据；建议先小仓照着跟踪，攒够 30 笔再复核，别一上来就重仓。</li>
+</ul></div>
+</div></body></html>
