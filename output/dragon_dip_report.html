@@ -1,0 +1,71 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>龙头抄底 · 严格回测最佳方法</title>
+<style>
+:root{--up:#d92b2b;--down:#16a34a;--ink:#172033;--muted:#6b7891;--line:#e5e9f0;--bg:#f6f8fb;--card:#fff;--accent:#2f6fd0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 6px}h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:15px;margin:16px 0 8px}.sub{color:var(--muted);margin-bottom:18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.tldr{border-left:5px solid var(--up)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px}.kpi{background:#f9fbfe;border:1px solid var(--line);border-radius:9px;padding:11px 13px}.kpi span{color:var(--muted);font-size:12px;display:block}.kpi b{font-size:19px}
+.up{color:var(--up)}.down{color:var(--down)}.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.step{background:#f9fbfe;border:1px solid var(--line);border-radius:10px;padding:14px 16px}.step b{display:block;color:var(--accent);font-size:15px;margin-bottom:6px}
+.tbl-wrap{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f3f6fb;color:var(--muted);font-weight:500}td.left,th.left{text-align:left}
+.note{background:#f0f6ff;border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+.warn{background:#fffbeb;border-left:4px solid #b45309;padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+ul.tight{margin:6px 0;padding-left:20px}li{margin:4px 0}
+</style></head><body><div class="wrap">
+<h1>龙头抄底 · 严格回测最佳方法</h1>
+<div class="sub">回测区间 20260812 ~ 20261223（90 日涨停池 + 全市场日K，切分 20261116）｜5 个龙头池 × 32 买点 × 7 卖法 = 1120 组合｜扣 0.09% 费用、真实OHLC判成交、T+1 合规、无未来函数</div>
+
+<div class="card tldr"><h3 style="margin-top:0">结论：龙头抄底最佳 = 评分 Top5 + 封单≥0.5% + 3日内 −8% 回撤挂单 + 买后第1日收盘卖</h3>
+<p>1120 个组合按「成交率≥40%、训练/样本外均正、样本外≥15笔、PL≥1.3、剔Top3与每票首次均正」筛，只剩 <b>7 个</b>，其中样本最足、参数最平滑、三段全正的是这套 <b>Top5 + 封单≥0.5% + dip8_w3 + 买后1日收盘卖</b>：134 笔、单笔 <b>+1.85%</b>、胜率 50.7%、PL 1.48、日等权净值 <b>+381.61%</b>、回撤 33.28%、73 天有交易。</p>
+<p>它单笔不如 M3 优化版（+9.85%），但<b>机会多 8 倍</b>，是日常可承载资金的"龙头底仓腿"；M3 是稀有重仓腿，两者互补（相关性仅 0.311）。</p></div>
+
+<div class="card"><div class="grid">
+<div class="kpi"><span>成交笔数</span><b class="">134 笔</b></div><div class="kpi"><span>挂单成交率</span><b class="">40.5%</b></div><div class="kpi"><span>单笔均值</span><b class="up">+1.85%</b></div>
+<div class="kpi"><span>胜率</span><b class="">50.7%</b></div><div class="kpi"><span>盈亏比 PL</span><b class="">1.48</b></div><div class="kpi"><span>训练段</span><b class="up">+1.17%</b></div>
+<div class="kpi"><span>样本外</span><b class="up">+3.67% (n36)</b></div><div class="kpi"><span>剔Top3</span><b class="up">+1.07%</b></div><div class="kpi"><span>每票首次</span><b class="up">+1.31%</b></div>
+</div></div>
+
+<h2>一、具体怎么操作（照着做）</h2>
+<div class="card"><div class="steps">
+<div class="step"><b>① D 日收盘后（15:00 后）选股</b>
+取系统「明日龙头」评分 <b>Top5</b>，再筛掉「封单额 ÷ 流通市值 &lt; 0.5%」的票。
+记下每只的<b>收盘价 C</b>，算出<b>回撤挂单价 = C × 0.92</b>（比收盘价低 8%）。</div>
+<div class="step"><b>② D+1 ~ D+3 挂条件单等回撤</b>
+在 3 个交易日内挂「C × 0.92」的限价买单。
+盘中最低价跌到这个价 → 成交；开盘已更低 → 按开盘价成交（更优）；<b>3 天都没跌到 → 放弃，不追</b>（约 60% 的信号会空手而归）。</div>
+<div class="step"><b>③ 买入后第 1 个交易日收盘卖</b>
+成交当天不能卖（T+1），<b>下一个交易日 14:55 左右按收盘价卖出</b>。不看消息、不扛单、不加仓。</div>
+</div>
+<div class="note"><b>一句话</b>：龙头评分前 5 + 封单够厚 → 收盘价打 92 折挂 3 天 → 跌到就接、没跌到拉倒 → 次日收盘走。</div></div>
+
+<h2>二、为什么是它（不是那些看着更高的）</h2>
+<div class="card"><ul class="tight">
+<li><b>1120 组严格筛选只活 7 个</b>：多数龙头抄底组合要么训练段亏、要么样本外亏、要么靠一两笔大牛撑着，剔 Top3 就塌。</li>
+<li><b>封单≥0.5% 确实有用且平滑</b>：封单阈值从 0% → 0.3% → 0.5% → 0.8% → 1%，单笔均值 +1.30% → +1.59% → <b>+1.85%</b> → +1.69% → +1.59%，不是孤立尖峰；样本外从 +2.49% 提到 +3.67%。</li>
+<li><b>−8% 回撤是甜点位</b>：同族 −5% 回撤几乎不赚钱（+0.22%），−10% 以上成交率掉到 20%~31%、回撤飙到 40%+，只有 −8% 兼顾赔率与成交率。</li>
+<li><b>时间三等分全正</b>：8~9 月 +1.31%、9~11 月 +2.29%、11~12 月 +1.93%，不是靠单段行情。</li>
+<li><b>排除的诱人陷阱</b>：「评分Top3 + 炸板=0 + −3%挂单 + 买后3日收盘」单笔 +6.65%、净值 +458%，但「炸板=0」是断崖尖峰（炸板=1 时 −3.9%），33 笔小样本，只列观察档，不当主力。</li>
+</ul></div>
+
+<h2>三、和 M3、现有 M2 的对比与组合升级</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">方法</th><th>笔数</th><th>单笔均值</th><th>胜率</th><th>PL</th><th>净值</th><th>回撤</th><th>活跃天</th></tr></thead><tbody>
+<tr><td class="left">M2旧（Top5 回踩 MA5）</td><td>210</td><td>+0.74%</td><td>46.7%</td><td>1.39</td><td>+156.09%</td><td>−28.49%</td><td>81</td></tr>
+<tr><td class="left"><b>C 新（Top5 −8%回撤 + 封单≥0.5%）</b></td><td><b>134</b></td><td class="up"><b>+1.85%</b></td><td><b>50.7%</b></td><td><b>1.48</b></td><td class="up"><b>+381.61%</b></td><td>−33.28%</td><td>73</td></tr>
+<tr><td class="left">M3 优化版（仅5板 + 封单≥0.5%）</td><td>17</td><td class="up"><b>+9.85%</b></td><td><b>82.4%</b></td><td>1.52</td><td>+269.80%</td><td class="up"><b>−11.92%</b></td><td>14</td></tr>
+</tbody></table></div>
+<div class="note"><b>组合升级（90 日日等权复利）</b>：现组合 M1 45+M2旧 25+M3新 30 = <b>+162.00% / 回撤 20.68%</b>；把 M2 换成 C 后 M1 45+C 25+M3新 30 = <b>+209.60% / 回撤 17.89%</b>；若 M1 40+C 30+M3新 30 = <b>+226.59% / 回撤 17.01%</b>。收益和回撤同时改善，因为 C 与 M1 相关性 0.225、与 M3 仅 0.311。</div></div>
+
+<h2>四、最近 40 笔逐笔明细（全 134 笔见 CSV）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th>信号日</th><th class="left">代码</th><th class="left">名称</th><th>连板</th><th>封单比</th><th>炸板</th><th>收益</th></tr></thead><tbody><tr><td>20261221</td><td class="left">600797</td><td class="left">浙大网新</td><td>1</td><td>0.98%</td><td>1</td><td class="down"><b>-5.04%</b></td></tr><tr><td>20261218</td><td class="left">000586</td><td class="left">汇源通信</td><td>3</td><td>1.02%</td><td>5</td><td class="down"><b>-10.44%</b></td></tr><tr><td>20261216</td><td class="left">003021</td><td class="left">兆威机电</td><td>2</td><td>0.87%</td><td>1</td><td class="up"><b>+8.73%</b></td></tr><tr><td>20261215</td><td class="left">600719</td><td class="left">大连热电</td><td>3</td><td>3.59%</td><td>0</td><td class="up"><b>+22.36%</b></td></tr><tr><td>20261214</td><td class="left">001230</td><td class="left">劲旅环境</td><td>2</td><td>18.11%</td><td>2</td><td class="down"><b>-1.50%</b></td></tr><tr><td>20261214</td><td class="left">000721</td><td class="left">西安饮食</td><td>6</td><td>1.09%</td><td>8</td><td class="up"><b>+2.40%</b></td></tr><tr><td>20261214</td><td class="left">600173</td><td class="left">卧龙新能</td><td>1</td><td>0.75%</td><td>0</td><td class="down"><b>-3.32%</b></td></tr><tr><td>20261214</td><td class="left">603191</td><td class="left">望变电气</td><td>3</td><td>0.86%</td><td>1</td><td class="down"><b>-2.57%</b></td></tr><tr><td>20261211</td><td class="left">000030</td><td class="left">富奥股份</td><td>2</td><td>4.41%</td><td>0</td><td class="up"><b>+2.31%</b></td></tr><tr><td>20261211</td><td class="left">000978</td><td class="left">桂林旅游</td><td>2</td><td>0.59%</td><td>5</td><td class="down"><b>-13.92%</b></td></tr><tr><td>20261211</td><td class="left">600467</td><td class="left">好当家</td><td>1</td><td>0.92%</td><td>0</td><td class="down"><b>-4.36%</b></td></tr><tr><td>20261210</td><td class="left">002148</td><td class="left">北纬科技</td><td>1</td><td>1.98%</td><td>2</td><td class="up"><b>+1.87%</b></td></tr><tr><td>20261210</td><td class="left">603316</td><td class="left">诚邦股份</td><td>3</td><td>1.6%</td><td>2</td><td class="up"><b>+15.97%</b></td></tr><tr><td>20261209</td><td class="left">000555</td><td class="left">神州信息</td><td>1</td><td>0.78%</td><td>1</td><td class="up"><b>+6.83%</b></td></tr><tr><td>20261209</td><td class="left">000521</td><td class="left">长虹美菱</td><td>4</td><td>0.71%</td><td>5</td><td class="up"><b>+13.73%</b></td></tr><tr><td>20261209</td><td class="left">002076</td><td class="left">星光股份</td><td>1</td><td>1.6%</td><td>5</td><td class="down"><b>-5.40%</b></td></tr><tr><td>20261208</td><td class="left">002855</td><td class="left">捷荣技术</td><td>3</td><td>0.64%</td><td>5</td><td class="down"><b>-2.58%</b></td></tr><tr><td>20261207</td><td class="left">000536</td><td class="left">华映科技</td><td>4</td><td>0.64%</td><td>3</td><td class="up"><b>+0.41%</b></td></tr><tr><td>20261204</td><td class="left">600198</td><td class="left">大唐电信</td><td>3</td><td>0.56%</td><td>1</td><td class="up"><b>+24.80%</b></td></tr><tr><td>20261202</td><td class="left">000716</td><td class="left">黑芝麻</td><td>3</td><td>0.62%</td><td>4</td><td class="down"><b>-10.69%</b></td></tr><tr><td>20261130</td><td class="left">600467</td><td class="left">好当家</td><td>1</td><td>1.31%</td><td>0</td><td class="up"><b>+1.47%</b></td></tr><tr><td>20261126</td><td class="left">600467</td><td class="left">好当家</td><td>2</td><td>0.94%</td><td>0</td><td class="up"><b>+14.74%</b></td></tr><tr><td>20261124</td><td class="left">002931</td><td class="left">锋龙股份</td><td>2</td><td>1.54%</td><td>1</td><td class="up"><b>+16.18%</b></td></tr><tr><td>20261124</td><td class="left">603516</td><td class="left">淳中科技</td><td>2</td><td>0.7%</td><td>0</td><td class="down"><b>-4.40%</b></td></tr><tr><td>20261124</td><td class="left">301575</td><td class="left">艾芬达</td><td>2</td><td>6.33%</td><td>0</td><td class="down"><b>-2.68%</b></td></tr><tr><td>20261123</td><td class="left">603324</td><td class="left">盛剑科技</td><td>5</td><td>0.73%</td><td>0</td><td class="up"><b>+15.00%</b></td></tr><tr><td>20261123</td><td class="left">002148</td><td class="left">北纬科技</td><td>1</td><td>1.28%</td><td>1</td><td class="up"><b>+15.28%</b></td></tr><tr><td>20261119</td><td class="left">600619</td><td class="left">海立股份</td><td>1</td><td>0.55%</td><td>2</td><td class="up"><b>+3.44%</b></td></tr><tr><td>20261119</td><td class="left">603030</td><td class="left">全筑股份</td><td>3</td><td>3.12%</td><td>0</td><td class="up"><b>+1.81%</b></td></tr><tr><td>20261118</td><td class="left">301396</td><td class="left">宏景科技</td><td>1</td><td>0.72%</td><td>0</td><td class="down"><b>-1.78%</b></td></tr><tr><td>20261117</td><td class="left">600467</td><td class="left">好当家</td><td>1</td><td>1.08%</td><td>5</td><td class="up"><b>+13.85%</b></td></tr><tr><td>20261117</td><td class="left">002242</td><td class="left">九阳股份</td><td>1</td><td>0.93%</td><td>2</td><td class="up"><b>+7.53%</b></td></tr><tr><td>20261117</td><td class="left">002959</td><td class="left">小熊电器</td><td>2</td><td>0.69%</td><td>0</td><td class="down"><b>-5.61%</b></td></tr><tr><td>20261117</td><td class="left">002861</td><td class="left">瀛通通讯</td><td>2</td><td>1.9%</td><td>1</td><td class="down"><b>-9.54%</b></td></tr><tr><td>20261116</td><td class="left">601188</td><td class="left">龙江交通</td><td>1</td><td>1.34%</td><td>3</td><td class="up"><b>+16.69%</b></td></tr><tr><td>20261116</td><td class="left">002148</td><td class="left">北纬科技</td><td>4</td><td>0.67%</td><td>7</td><td class="up"><b>+10.72%</b></td></tr><tr><td>20261113</td><td class="left">002520</td><td class="left">日发精机</td><td>1</td><td>0.8%</td><td>7</td><td class="down"><b>-7.01%</b></td></tr><tr><td>20261113</td><td class="left">603636</td><td class="left">南威软件</td><td>1</td><td>0.53%</td><td>3</td><td class="down"><b>-6.96%</b></td></tr><tr><td>20261112</td><td class="left">002172</td><td class="left">澳洋健康</td><td>1</td><td>1%</td><td>4</td><td class="down"><b>-12.16%</b></td></tr><tr><td>20261112</td><td class="left">601188</td><td class="left">龙江交通</td><td>1</td><td>0.69%</td><td>2</td><td class="up"><b>+8.90%</b></td></tr></tbody></table></div></div>
+
+<div class="card warn"><b>主要风险</b>
+<ul class="tight">
+<li><b>成交率仅 40.5%</b>：6 成信号等不到 −8% 回撤，属于"没机会就不做"，别为了凑单改追价（改 −5% 直接变负期望）。</li>
+<li><b>回撤 33.28%</b>： 单笔最差 −20% 以上（龙头高位股波动大），必须靠分仓 + 总仓控制，不能单票重仓。</li>
+<li><b>评分 Top5 依赖系统当日评分</b>：需 D 日收盘后重算，不能盘中提前用；封单比也是收盘定稿字段，同样只用盘后。</li>
+<li><b>样本期 90 天</b>，未覆盖完整牛熊；封单比口径跨东财/同花顺回补源，建议实盘小仓跟踪复核。</li>
+</ul></div>
+<div class="sub">数据与方法：dragon_dip_best.json / dragon_feat.json 独立回测产物；信号与排序严格只用 D 日收盘及之前数据，成交按 D+1~D+3 真实 OHLC 判限价单，卖出为买入后第 1 个交易日收盘，T+1 合规。本报告为量化研究，不构成投资建议。</div>
+</div></body></html>
