@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>北京炒家式打首板做大 · 严格无未来函数回测报告</title>
+<style>
+:root{--up:#d92b2b;--down:#16a34a;--ink:#172033;--muted:#6b7891;--line:#e5e9f0;--bg:#f6f8fb;--card:#fff;--accent:#2f6fd0;--warn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1320px;margin:0 auto;padding:28px 22px 60px}h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:32px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:15px;margin:18px 0 8px}.sub{color:var(--muted);margin-bottom:20px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.tldr{border-left:5px solid var(--down);background:#f0fdf4}.tldr b{color:var(--down)}
+.warnbox{border-left:5px solid var(--warn);background:#fffbeb}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:11px}.kpi{background:#f9fbfe;border:1px solid var(--line);border-radius:9px;padding:11px 13px;display:flex;flex-direction:column}
+.kpi span{color:var(--muted);font-size:12px}.kpi b{font-size:19px;margin-top:3px}.up{color:var(--up)}.down{color:var(--down)}
+.tbl-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f3f6fb;position:sticky;top:0;z-index:1;color:var(--muted);font-weight:500}
+td.left,th.left{text-align:left;white-space:normal}tbody tr:hover{background:#fafcff}.small{font-size:12px;color:var(--muted)}
+.note{background:#f0f6ff;border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px;margin-top:12px}
+ul.tight{margin:6px 0;padding-left:20px}li{margin:4px 0}b{font-weight:600}
+</style></head><body><div class="wrap">
+<h1>北京炒家式「打首板做大」· 严格无未来函数回测</h1>
+<div class="sub">回测区间 20260818 ~ 20261223（86 个交易日，约 4.1 个月）｜全市场 A 股（沪深主板/创业板/科创板，非 ST）｜腾讯前复权日K + 东财/同花顺涨停池｜首板盘中触板事件 6483 条，非一字 6382 条</div>
+
+<div class="card tldr"><h3 style="margin-top:0">结论先行：不适合做大，且在严格无未来函数口径下不具备正期望</h3>
+<p>按「盘中触板即可打板成交」的真实口径，全市场 6382 笔非一字首板次日开盘卖平均 <b class="down">-0.88%</b>、胜率 41.3%、盈亏比 0.91；5 只等权分仓日等权复利 86 日 <b class="down">-70.53%</b>（年化 -96.73%、最大回撤 -70.53%）。
+核心原因是 <b>34.7% 的触板首板当日炸板</b>，炸板次日开盘平均 <b class="down">-5.48%</b>、胜率仅 5.2%，而打板挂单在炸板开板瞬间必然成交，封死时却未必排得到——这是结构性的逆向选择。</p>
+<p>只用「收盘封住涨停」的涨停池回测会得到 +317.94%（年化 +5384.18%）的漂亮数字，但那是<b>用收盘结果反推盘中决策</b>的未来函数 + 幸存者偏差，已剔除全部炸板亏损；即使在这个不可执行的乐观上界下，资金放大到 1 亿时收益也从 +326% 衰减到 +24.08%、3 亿只剩 +6.76%。</p></div>
+
+<h2>一、策略假设与因果性边界</h2>
+<div class="card">
+<h3>1. 首板筛选（严格只用封板瞬间已获得的数据）</h3>
+<ul class="tight">
+<li><b>候选</b>：T 日盘中最高价触及涨停价（涨停价 = T−1 收盘 × (1+10%/20%)，盘前已知），且 T−1 日未涨停（真首板），非 ST、非北交所、上市满 40 日。</li>
+<li><b>剔除</b>：一字板（开盘价与最低价均 ≥ 涨停价，挂单排不进），共 101 条。</li>
+<li><b>选股排序</b>：主口径用盘前代码序（无选股偏倚的随机基准）；另测盘前 20 日均成交额排序、前 20 日涨幅上限、主板限定等 11 组，全部为负（见第六节）。</li>
+<li><b>严禁进入信号的字段</b>：炸板次数 brokenCount、最后封板时间 lastSeal、收盘封单额 sealFund、全天换手率 turnover、全天成交额 amount、收盘是否封住、T+1 及之后任何数据——这些均为<b>收盘定稿</b>，封板瞬间不可得。</li>
+</ul>
+<h3>2. 买入成交假设</h3>
+<ul class="tight">
+<li>T 日盘中触及涨停价时以涨停价挂单打板；<b>主口径：只要盘中触板且非一字，即视为成交</b>（炸板时开板砸单必然成交，封死时可能排不到，故该口径偏保守但无未来函数）。</li>
+<li>另建「封板排队成交模型」：炸板 p=1，封住按封单/成交额比值给成交概率 p=clamp(1−比值/k, 0.05, 0.95)，做 k=0.05/0.15/0.5 敏感性；封单额仅用于<b>成交容量近似</b>，不参与选股。</li>
+</ul>
+<h3>3. 卖出 / 止损（T+1 合规）</h3>
+<ul class="tight">
+<li>T 日买入当天<b>不可卖出</b>，最早 T+1 卖出。主口径 <b>T+1 开盘价卖出</b>（完全可执行、无日内路径歧义）；对照 T+1 +3% 止盈/−3% 止损、−3% 止损否则收盘、T+1 收盘卖、T+2 收盘卖。</li>
+</ul>
+<h3>4. 仓位与费用</h3>
+<ul class="tight">
+<li>等权分仓 5 只（另测 3/8 只），单票 = 当日权益 ÷ 5，未买满留现金；每日满仓滚动。</li>
+<li>双边佣金 0.025%×2 + 卖出印花税 0.05% = <b>0.10%</b>；卖出滑点主口径 0.05%（另测 0/0.15/0.30%）；打板买入按涨停价无正滑点，代价体现为「买不到」。</li>
+<li>冲击成本：卖出金额 ÷ T+1 成交额 × 系数 0.35，折算为卖出价 bp 扣减。</li>
+</ul>
+<div class="note"><b>数据边界</b>：历史分时仅覆盖最近 5 个交易日，无法还原盘中封单排队与逐笔撤单；90 日全样本只能用日K + 涨停池/炸板池收盘快照回测。这决定了本回测能严格证伪「无差别打首板」，但无法证明「顶级游资凭盘中封单/回封/题材判断能盈利」——后者需要 Level-2 逐笔数据。</div>
+</div>
+
+<h2>二、主口径绩效（严格无未来函数）</h2>
+<div class="card"><div class="grid">
+<div class="kpi"><span>回测区间</span><b class="">86 交易日</b></div><div class="kpi"><span>成交笔数</span><b class="">430 笔</b></div><div class="kpi"><span>总收益</span><b class="down">-70.53%</b></div>
+<div class="kpi"><span>年化收益</span><b class="down">-96.73%</b></div><div class="kpi"><span>最大回撤</span><b class="down">-70.53%</b></div><div class="kpi"><span>胜率</span><b class="">35.3%</b></div>
+<div class="kpi"><span>盈亏比 PL</span><b class="">1</b></div><div class="kpi"><span>PF</span><b class="">0.55</b></div><div class="kpi"><span>单笔均值</span><b class="down">-1.37%</b></div>
+</div>
+<div class="note">逐笔最好 +9.90%、最差 -17.02%。训练段（后 40%）均值 -1.14%、样本外（前 60%）均值 -1.52%，两段一致为负，不是单一时段运气。分月 8~12 月<b>每月皆为负</b>。</div></div>
+
+<h2>三、幸存者偏差的量化：炸板才是打板的真代价</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">样本口径</th><th>笔数</th><th>占比</th><th>次日开盘均值</th><th>胜率</th><th>盈亏比</th></tr></thead><tbody>
+<tr><td class="left">全部非一字触板首板（<b>真实打板口径</b>）</td><td>6382</td><td>100%</td><td class="down"><b>-0.88%</b></td><td>41.3%</td><td>0.91</td></tr>
+<tr><td class="left">收盘封住（仅占 65.3%，<b>涨停池口径</b>）</td><td>4170</td><td>65.3%</td><td class="up"><b>+1.56%</b></td><td>60.5%</td><td>2.02</td></tr>
+<tr><td class="left">盘中触板但收盘炸板（<b>被涨停池漏掉</b>）</td><td>2212</td><td>34.7%</td><td class="down"><b>-5.48%</b></td><td>5.2%</td><td>0.38</td></tr>
+</tbody></table></div>
+<div class="warnbox" style="margin-top:12px;padding:10px 14px;border-radius:0 8px 8px 0;font-size:13px"><b>为什么涨停池回测会严重高估：</b>涨停池只收录收盘封住的票，2212 笔炸板（次日平均亏 -5.48%）被整体剔除。打板者在封板瞬间挂单时并不知道会不会炸板，而炸板开板时他的买单恰恰最容易被砸成交。把封住票的 +1.56% 当成打板收益，等于事后免费获得了「预知收盘封板」的能力。</div>
+<h3>用近 15 日炸板池验证「打早板能否避开炸板」</h3>
+<div class="tbl-wrap"><table><thead><tr><th class="left">首封时间</th><th>笔数</th><th>炸板率</th><th>次日开盘均值</th><th>胜率</th></tr></thead><tbody><tr><td>09:00~09:35</td><td>170</td><td>48.8%</td><td class="down">-2.46%</td><td>36.5%</td></tr><tr><td>09:35~10:00</td><td>233</td><td>35.2%</td><td class="down">-0.98%</td><td>43.8%</td></tr><tr><td>10:00~10:30</td><td>119</td><td>29.4%</td><td class="up">+0.07%</td><td>50.4%</td></tr><tr><td>10:30~11:30</td><td>147</td><td>30.6%</td><td class="down">-0.69%</td><td>42.9%</td></tr><tr><td>11:30~15:00</td><td>162</td><td>19.8%</td><td class="down">-0.16%</td><td>46.3%</td></tr></tbody></table></div>
+<div class="small" style="margin-top:6px">早盘 09:00~09:35 快速封板的炸板率反而最高（48.8%）、平均 -2.46%。「早板强」在事后封住样本里成立，放回全部触板样本就不成立。</div>
+</div>
+
+<h2>四、滑点 / 冲击成本影响</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th>卖出滑点(单边)</th><th>主口径总收益</th><th>主口径单笔均值</th><th>上界口径总收益</th><th>上界单笔均值</th></tr></thead><tbody><tr><td>0%</td><td class="down">-67.88%</td><td>-1.27%</td><td class="up">355.52%</td><td>+1.80%</td></tr><tr><td>0.05%</td><td class="down">-70.53%</td><td>-1.37%</td><td class="up">317.94%</td><td>+1.69%</td></tr><tr><td>0.15%</td><td class="down">-75.19%</td><td>-1.57%</td><td class="up">251.83%</td><td>+1.49%</td></tr><tr><td>0.3%</td><td class="down">-80.84%</td><td>-1.86%</td><td class="up">171.76%</td><td>+1.19%</td></tr></tbody></table></div>
+<div class="note">滑点每增加 0.10%，主口径 86 日收益再降约 4.7pp、上界口径降约 35pp。上界口径对成本极敏感，说明其所谓高收益主要来自薄利高频累积，经不起冲击。冲击成本（按卖出额/当日成交额×0.35）在 10 万~1000 万规模仅 0.4~13 bp，在 1 亿以上升至 18~34 bp。</div></div>
+
+<h2>五、资金容量与「做大」衰减（乐观上界下的压力测试）</h2>
+<div class="card">
+<p>封单额分布（封住票，亿元）：p10 0.1 / p25 0.242 / <b>中位 0.465</b> / p75 0.785 / p90 1.353 / p95 1.9；对应成交额中位 4.01 亿，封单/成交额中位 10.2%。</p>
+<p><b>单票容量</b>：以「不砸开板」为约束，单票最多吃封单额的 5%~10% → 中位封单 0.465 亿对应单票 <b>233~465 万</b>；5 只分仓单日理论容量约 <b>1160~2330 万</b>，8 只约 1860~3720 万。叠加盘前 20 日均成交额 2%~3% 参与率上限。</p>
+<div class="tbl-wrap"><table><thead><tr><th>初始资金</th><th>吃5%封单总收益</th><th>资金利用率</th><th>平均冲击</th><th>容量受限日数</th><th>吃10%封单总收益</th><th>资金利用率</th><th>平均冲击</th></tr></thead><tbody><tr><td>10万</td><td>326.41%</td><td>90.6%</td><td>0.4 bp</td><td>14</td><td>327.31%</td><td>90.7%</td><td>0.4 bp</td></tr><tr><td>100万</td><td>309.47%</td><td>88.2%</td><td>3.4 bp</td><td>22</td><td>309.44%</td><td>89.9%</td><td>3.5 bp</td></tr><tr><td>500万</td><td>202.47%</td><td>71.2%</td><td>10.2 bp</td><td>90</td><td>228.24%</td><td>80.4%</td><td>12.7 bp</td></tr><tr><td>1000万</td><td>143.83%</td><td>57.3%</td><td>13 bp</td><td>178</td><td>168.47%</td><td>70.1%</td><td>18 bp</td></tr><tr><td>3000万</td><td>75.43%</td><td>31.5%</td><td>15.8 bp</td><td>332</td><td>93.25%</td><td>45.9%</td><td>24.7 bp</td></tr><tr><td>1亿</td><td>24.08%</td><td>11.9%</td><td>18.2 bp</td><td>415</td><td>39.23%</td><td>20.8%</td><td>29.2 bp</td></tr><tr><td>3亿</td><td>6.76%</td><td>3.1%</td><td>20.6 bp</td><td>430</td><td>12.16%</td><td>7.1%</td><td>34 bp</td></tr></tbody></table></div>
+<div class="note">上表是<b>最乐观情景</b>（假设已预知收盘封住，且封单额可近似盘中排队容量）。即便如此，吃 5% 封单时：500 万利用率降到 71%、1000 万 57%、3000 万 32%、1 亿仅 11.9%、3 亿 3.1%；收益从 10 万的 +326% 一路衰减到 1 亿 +24%、3 亿 +6.8%。<b>资金容量拐点在 500~1000 万，1 亿以上已基本无法按打首板方式建仓。</b>严格的真实口径下则为负期望，谈不上任何规模的放大。</div>
+</div>
+
+<h2>六、策略参数网格（全部严格无未来函数，除最后一行对照）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th class="left">配置</th><th>总收益</th><th>年化</th><th>最大回撤</th><th>笔数</th><th>胜率</th><th>盈亏比</th><th>PF</th></tr></thead><tbody><tr><td class="left">B0 全触板·等权5仓·盘前代码序·T+1开盘卖</td><td>-70.53%</td><td>-96.73%</td><td class="down">-70.53%</td><td>430</td><td>35.3%</td><td>1</td><td>0.55</td></tr><tr><td class="left">B1 全触板·等权5仓·盘前成交额前5·T+1开盘卖</td><td>-87.23%</td><td>-99.69%</td><td class="down">-87.23%</td><td>430</td><td>30.7%</td><td>0.64</td><td>0.28</td></tr><tr><td class="left">B2 全触板·等权5仓·盘前成交额前5·+3%/-3%</td><td>-81.5%</td><td>-99.11%</td><td class="down">-81.5%</td><td>430</td><td>41.4%</td><td>0.62</td><td>0.44</td></tr><tr><td class="left">B3 全触板·等权5仓·盘前成交额前5·收盘卖</td><td>-84.48%</td><td>-99.46%</td><td class="down">-84.48%</td><td>430</td><td>37.7%</td><td>0.8</td><td>0.48</td></tr><tr><td class="left">B4 全触板·等权5仓·盘前成交额前5·-3%止损否则收盘</td><td>-89.77%</td><td>-99.83%</td><td class="down">-89.77%</td><td>430</td><td>22.8%</td><td>1.16</td><td>0.34</td></tr><tr><td class="left">B5 全触板·等权5仓·盘前成交额前5·T+2收盘</td><td>-93.02%</td><td>-99.94%</td><td class="down">-93.02%</td><td>430</td><td>35.6%</td><td>0.82</td><td>0.45</td></tr><tr><td class="left">B6 全触板·等权3仓·盘前成交额前3·T+1开盘卖</td><td>-88.38%</td><td>-99.76%</td><td class="down">-88.38%</td><td>258</td><td>31.4%</td><td>0.58</td><td>0.26</td></tr><tr><td class="left">B7 全触板·等权8仓·盘前成交额前8·T+1开盘卖</td><td>-83.55%</td><td>-99.36%</td><td class="down">-83.55%</td><td>688</td><td>31.1%</td><td>0.73</td><td>0.33</td></tr><tr><td class="left">B8 全触板·前20涨≤20%+成交额≥2亿·5仓·开盘卖</td><td>-82.91%</td><td>-99.29%</td><td class="down">-82.91%</td><td>430</td><td>32.8%</td><td>0.69</td><td>0.33</td></tr><tr><td class="left">B9 全触板·主板·5仓·开盘卖</td><td>-79.63%</td><td>-98.84%</td><td class="down">-79.63%</td><td>430</td><td>34.4%</td><td>0.7</td><td>0.37</td></tr><tr><td class="left">B10 [未来函数上界]仅收盘封住·5仓·开盘卖</td><td>35.83%</td><td>135.7%</td><td class="down">-8.22%</td><td>430</td><td>48.1%</td><td>1.43</td><td>1.32</td></tr></tbody></table></div>
+<div class="note">11 组严格口径全部亏损；唯一为正的 B10 是「仅收盘封住」的未来函数上界，仅用于展示偏差量级，不可执行。</div></div>
+
+<h2>七、分月稳定性（主口径）</h2>
+<div class="card"><div class="tbl-wrap"><table><thead><tr><th>月份</th><th>笔数</th><th>胜率</th><th>均值</th><th>盈亏比</th><th>PF</th></tr></thead><tbody><tr><td>202608</td><td>50</td><td>32%</td><td class="down">-1.44%</td><td>1.04</td><td>0.49</td></tr><tr><td>202609</td><td>105</td><td>34.3%</td><td class="down">-1.04%</td><td>1.17</td><td>0.61</td></tr><tr><td>202610</td><td>85</td><td>30.6%</td><td class="down">-2.28%</td><td>0.77</td><td>0.34</td></tr><tr><td>202611</td><td>105</td><td>41.9%</td><td class="down">-0.99%</td><td>0.93</td><td>0.67</td></tr><tr><td>202612</td><td>85</td><td>35.3%</td><td class="down">-1.28%</td><td>1.08</td><td>0.59</td></tr></tbody></table></div></div>
+
+<h2>八、是否适合做大的结论与主要风险</h2>
+<div class="card">
+<p><b>结论：不适合。</b>两层否决：① <b>期望层</b>——严格无未来函数、含全部炸板样本的真实打首板是负期望（−1.37%/笔，5 仓复利 86 日 −70.53%），任何盘前日K筛选、任何卖法、任何分仓数都无法转正，因此不存在可放大的正期望内核；② <b>容量层</b>——即便退到「预知收盘封住」的不可执行上界，单票受封单 5%~10% 约束仅 233~465 万，1000 万以上资金利用率迅速下滑，1 亿以上打板几乎无法成交，且冲击成本与滑点会吃掉薄利。</p>
+<h3>主要风险</h3>
+<ul class="tight">
+<li><b>炸板逆向选择</b>：封得死排不到、炸板必成交，34.7% 炸板率 × −5.48% 次日开盘是策略的结构性亏损来源。</li>
+<li><b>幸存者偏差 / 未来函数</b>：只用涨停池（收盘封住）会把 −0.88%/笔伪装成 +1.56%/笔，是本类回测最常见的陷阱。</li>
+<li><b>数据不可得</b>：盘中实时封单、排队撤单、回封判断、题材强度需要 Level-2 逐笔数据；本回测用日K+收盘快照，只能证伪「无差别打首板」，不能否定「顶级游资凭盘中能力盈利」，但也无法为其提供可复现证据。</li>
+<li><b>冲击与流动性</b>：大单打板会砸开涨停或排不上；次日集中卖出同样冲击开盘价，资金越大衰减越快。</li>
+<li><b>样本期与情绪周期</b>：仅 86 个交易日、约 4 个月，未覆盖完整牛熊与监管变化；且 8~12 月逐月为负，非短期偶然。</li>
+<li><b>制度与交易成本</b>：T+1 使当日错误无法止损；涨停价买入无滑点优势但成交不确定；印花税/佣金/滑点合计对薄利策略敏感。</li>
+</ul>
+</div>
+<div class="sub">数据与方法：全市场 4927 只标的 160 日前复权日K（腾讯）+ 90 日涨停/炸板池（东财近 15 日 + 同花顺回补 75 日）；信号与排序严格只用 T−1 及之前数据与 T 日盘前涨停价，成交判定用 T 日 OHLC，卖出最早 T+1。逐笔明细见 <code>output/first_board_trades.csv</code>。本报告为量化研究，不构成投资建议。</div>
+</div></body></html>
